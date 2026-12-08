@@ -1,0 +1,4 @@
+{"_note": "Simulated budget status read by the release-readiness gate (we run no monitoring stack).",
+ "as_of": "2026-12-03T00:00:00Z",
+ "objectives": {"redirect-availability": {"remaining": 0.71}, "create-availability": {"remaining": 0.88},
+                "click-capture": {"remaining": 0.93}}}

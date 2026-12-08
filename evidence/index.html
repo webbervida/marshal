@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marshal: run reports</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; }
+  h1 { font-size: 1.6rem; } h2 { font-size: 1.15rem; margin-top: 2rem; }
+  td, th { padding: .35rem .8rem .35rem 0; text-align: left; vertical-align: top; }
+  .note { color: #555; }
+</style>
+</head>
+<body>
+<h1>Marshal: run reports</h1>
+<p>Each report is one self-contained HTML file computed only from the run's hash-chained event log: timeline,
+attempts, approvals, gate results, policy denials, metrics with their definitions, and the raw log.
+Back to the <a href="https://github.com/webbervida/marshal">repository</a>.</p>
+
+<h2>Scenario A: greenfield (URL-101)</h2>
+<table>
+<tr><td><a href="scenario-a/marshal-a-trial-4.html">Marshal run a-trial-4</a></td><td>the full graph, from ticket to signed release</td></tr>
+<tr><td><a href="scenario-a/baseline-4.html">Single-agent baseline</a></td><td>one agent, same contract, sandbox, hidden holdout and gates</td></tr>
+</table>
+
+<h2>Scenario B: brownfield, four changes in a chain</h2>
+<table>
+<tr><td><a href="scenario-b/b1-c1.html">B1 bug (URL-301)</a></td><td>reproduce first: the failing test is frozen before the fix</td></tr>
+<tr><td><a href="scenario-b/b2-c1.html">B2 refactor (URL-302)</a></td><td>existing tests frozen, API unchanged</td></tr>
+<tr><td><a href="scenario-b/b3-c1.html">B3 enhancement (URL-303)</a></td><td>impact analysis, a rejected design, a colleague's change mid-run</td></tr>
+<tr><td><a href="scenario-b/b4-c1-r2.html">B4 tests and docs (URL-304)</a></td><td>zero production-code change, enforced</td></tr>
+<tr><td><a href="scenario-b/baseline-b3-1.html">Baseline on B3</a>, <a href="scenario-b/baseline-b4-1.html">baseline on B4</a></td><td>single agent on the same tickets</td></tr>
+</table>
+
+<h2>Scenario C: ambiguous (URL-201)</h2>
+<table>
+<tr><td><a href="scenario-c/c-1.html">Answered: run c-1</a></td><td>a person answers, rejects a design, amends the contract, decides escalations and signs the release</td></tr>
+<tr><td><a href="scenario-c/c-noanswers-2.html">No answers given</a></td><td>refuses to guess, waits, stops safely at the deadline</td></tr>
+</table>
+
+<p class="note">Rendered by GitHub Pages from the repository's <code>evidence/</code> folder; the files are identical.</p>
+</body>
+</html>

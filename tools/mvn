@@ -1,0 +1,9 @@
+#!/bin/sh
+# Build Marshal with a pinned JDK 21 + Maven container, so the host needs only Docker and a Java 21 runtime.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+mkdir -p "$HOME/.cache/marshal-m2"
+exec docker run --rm --network host -e MARSHAL_TEST_DB=${MARSHAL_TEST_DB:-jdbc:postgresql://localhost:55440/marshal_test} -u "$(id -u):$(id -g)" -e HOME=/tmp -e MAVEN_CONFIG=/tmp/.m2 \
+  -v "$root:$root" -v "$HOME/.cache/marshal-m2:/m2" -w "$(pwd)" \
+  maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 \
+  mvn -Dmaven.repo.local=/m2 "$@"

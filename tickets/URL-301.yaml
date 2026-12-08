@@ -1,0 +1,25 @@
+key: URL-301
+type: Bug
+priority: High
+status: To Do
+labels: [shortener, brownfield, qa]
+summary: Expired links answer 404 instead of 410
+reporter: qa:release-testing
+description: |
+  Found in release testing of v0.2.
+  Steps to reproduce:
+    1. POST /api/v1/links with {"url": "https://example.com/x", "expiresAt": "<now + 2 seconds>"} and a valid X-Api-Key.
+    2. Wait 3 seconds.
+    3. GET /{code}
+  Expected: 410 Gone with a Problem Details body (URL-101 AC-4).
+  Actual: 404 Not Found.
+  Severity: clients treat 404 as "never existed" and retry creation; 410 tells them the link was deliberately retired.
+acceptance_criteria:
+  - id: AC-1
+    text: A failing test that reproduces the bug is committed before the fix.
+  - id: AC-2
+    text: GET /{code} for an expired link answers 410 Problem Details; unknown codes still answer 404.
+  - id: AC-3
+    text: No other behaviour changes (PASS_TO_PASS suite unchanged and green).
+constraints:
+  api: additive

@@ -1,0 +1,5 @@
+# Owned by release management. Freeze windows block normal releases (emergency changes use break-glass).
+freezes:
+  - from: "2026-12-21T00:00:00Z"
+    to:   "2027-01-04T00:00:00Z"
+    reason: "year-end trading freeze"

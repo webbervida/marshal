@@ -1,0 +1,23 @@
+# Third arm: a single agent with the same review gate and the same rework budget as Marshal (decided 2026-12-07,
+# after an adversarial review noted that a one-shot baseline with no feedback is set up to lose). One implementer
+# agent receives the raw ticket and the same frozen contract, base, tools, sandbox and budget as a Marshal run;
+# it is coached like Marshal's implementers (the same per-attempt test check). The same gates and the same
+# reviewer run on its result, and the same join sends proven findings and failed gates back to it, within the same
+# rework budget. What it does NOT get: requirements, clarifying questions, design, contract authoring, a task
+# plan, parallel regions, documentation stages, release readiness or human gates. So this arm measures what the
+# graph adds beyond "an agent plus review plus rework".
+name: baseline-reviewed.v1
+requireAllStages: false
+nodes:
+  - {id: SOLO, stage: IMPLEMENTATION, kind: AGENT, role: implementer, deps: [], maxAttempts: 3, timeout: PT2H,
+     description: "one agent, whole ticket, same contract/tools/sandbox; reworked by the gates and the join"}
+  - {id: T1, stage: TESTING, kind: GATE, deps: [SOLO], reworkOf: SOLO, maxRework: 3, reqs: ["CTX:upstream"],
+     description: "acceptance + integration; holdout in a fresh sandbox; executed-manifest check"}
+  - {id: T2, stage: TESTING, kind: GATE, deps: [SOLO], reworkOf: SOLO, maxRework: 3, reqs: ["CTX:upstream"],
+     description: "security and change control on the diff (as in sdlc.v3)"}
+  - {id: T3, stage: TESTING, kind: AGENT, role: reviewer, deps: [SOLO], maxAttempts: 2, reqs: ["CTX:upstream"],
+     description: "review: ticket + diff, different model tier; same review budget as sdlc.v3"}
+  - {id: T4, stage: TESTING, kind: GATE, deps: [SOLO], reworkOf: SOLO, maxRework: 3, reqs: ["CTX:upstream"],
+     description: "quality: full verify and mutation score, per the ticket's rule"}
+  - {id: J, stage: TESTING, kind: JOIN, deps: [T1, T2, T3, T4], reworkOf: SOLO, maxRework: 3, reqs: ["CTX:upstream"],
+     description: "join: all must pass; proven high-impact findings send SOLO back (first 2 review rounds)"}

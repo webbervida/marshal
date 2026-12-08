@@ -1,0 +1,13 @@
+# URL-304: README configuration fixed to match application.yml (ADR 0015); domain mutation score raised by
+# new unit tests (ADR 0016). REQ-007: src/main is byte-identical, so no src/main file is added or changed.
+files: []
+# Non-src/main files this change touches (for reviewers; not scored):
+#   README.md                                              (## Configuration rows only)
+#   src/test/java/app/shortlink/domain/*Test.java          (new or extended unit tests)
+#   src/test/resources/equivalent-mutants.md               (new)
+#   docs/design/DESIGN.md, docs/design/impact.yaml, docs/adr/0015-*.md, docs/adr/0016-*.md
+data_flow: >
+  none at runtime (no production code path changes).
+  docs: application.yml leaf keys -> README "## Configuration" rows (one per key, literal value).
+  tests: baseline PIT mutations.xml (SURVIVED/NO_COVERAGE in app.shortlink.domain.*) -> new domain unit tests
+  -> post-change PIT run (score >= baseline + 2 pp) -> remaining equivalent survivors -> equivalent-mutants.md

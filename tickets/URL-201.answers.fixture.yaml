@@ -1,0 +1,21 @@
+# Answers fixture for UNATTENDED trials of URL-201 (ambiguous ticket).
+# DRAFTED BY THE AGENT AS A PLACEHOLDER; MUST BE REVIEWED AND REPLACED BY THE HUMAN OWNER BEFORE ANY RECORDED RUN.
+# The system never answers its own questions: in a live run a person writes answers.yaml and signs H1.
+# Answers are by topic so they apply to whatever wording the clarify step uses.
+answered_by: fixture (pending human review)
+answers:
+  - topic: what "safer" means
+    answer: >-
+      Refuse new links whose host is on a configurable denylist (property shortlink.safety.denied-hosts) or that the
+      reputation port reports as malicious (the default adapter is a stub that flags nothing). Existing links that
+      become denied are disabled by an admin action, not automatically.
+  - topic: what "how they perform" means
+    answer: >-
+      Owners can list their links ranked by total clicks over a window (default 7 days) with clicks per day; no new
+      tracking data is collected.
+  - topic: custom domains
+    answer: >-
+      Deferred. Revisit when a customer contract requires it or DNS/TLS automation is available. Record the deferral
+      in the spec with that trigger.
+  - topic: anything else
+    answer: accept the recommended default and mark it default_accepted

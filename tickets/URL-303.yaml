@@ -1,0 +1,22 @@
+key: URL-303
+type: Story
+priority: Medium
+status: To Do
+labels: [shortener, brownfield, analytics]
+summary: Campaign analytics
+reporter: product:marketing-tools
+description: |
+  Marketing wants to tag links with a campaign and see clicks per campaign.
+acceptance_criteria:
+  - id: AC-1
+    text: POST /api/v1/links accepts an optional campaign (1-64 chars of [A-Za-z0-9_-]); it is returned on reads.
+  - id: AC-2
+    text: GET /api/v1/campaigns/{campaign}/stats (owner) returns totalClicks, clicksByDay and links for the owner's links in that campaign.
+  - id: AC-3
+    text: The feature ships dark behind flag shortlink.features.campaigns (default false); when off, the field is rejected with 400 and the route answers 404.
+  - id: AC-4
+    text: Existing API consumers are unaffected (additive change only; the marketing-dashboards consumer contract, StatsConsumerContractTest, stays green and unedited).
+constraints:
+  api: additive
+  frozen_paths: ["src/test/java/app/shortlink/consumer/**"]   # owned by other teams
+  feature_flag: shortlink.features.campaigns

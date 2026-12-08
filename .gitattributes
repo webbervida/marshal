@@ -1,0 +1,12 @@
+# Scripts and the Makefile must keep Unix line endings, even on a Windows checkout.
+*.sh       text eol=lf
+Makefile   text eol=lf
+tools/*    text eol=lf
+# Never touch binaries.
+*.jar      binary
+*.bundle   binary
+*.tsr      binary
+*.png      binary
+*.cmd      text eol=crlf
+*.ps1      text eol=crlf
+demo       text eol=lf

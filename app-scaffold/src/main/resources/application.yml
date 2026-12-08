@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: shortlink
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/shortlink}
+    username: ${DB_USER:shortlink}
+    password: ${DB_PASSWORD:shortlink}
+    hikari:
+      connection-timeout: 2000
+      validation-timeout: 1000
+      maximum-pool-size: 10
+  flyway:
+    enabled: true
+    postgresql:
+      # Flyway otherwise holds a transaction on its lock connection, and CREATE INDEX CONCURRENTLY (the
+      # zero-downtime pattern in CONVENTIONS.md) waits for it forever.
+      transactional-lock: false
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  structured:
+    format:
+      console: ecs

@@ -1,0 +1,7 @@
+# Graph files are immutable once a run has used them. A test checks each file still has its recorded hash.
+sdlc.v1.yaml a47c33332bda26b168219e72e91928cf17e3153a40fa34f4d82e44602862aa3b
+sdlc.v2.yaml 359a243ffd98de33abf9769904bf2d125dac6b93959539a39a1e43e46220a7e2
+baseline.v1.yaml e439662406e372abeb3cb8d1a39d746c284aa6ee0dd1b9d71d2b91aaae6c8ce4
+baseline.v2.yaml 9748710b412ddd832666e6c45af5e061140e1c700ad9f84095301a56336cfc42
+sdlc.v3.yaml 0ee5f94d044ccb8556132f4ead7a01135d60c4f9918a875380a80a2ec4b508a9
+baseline-reviewed.v1.yaml 79d2504ee183767d9e4fb189bb76e9a6bfc313fb393814699d43bf6cf06c24c4

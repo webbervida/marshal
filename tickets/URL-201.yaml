@@ -1,0 +1,10 @@
+key: URL-201
+type: Story
+priority: Medium
+status: To Do
+labels: [shortener, ambiguous]
+summary: Safer links, performance insight, custom domains
+reporter: product:links-team
+description: |
+  Make links safer, we want to know how they perform, and some customers want their own domains.
+acceptance_criteria: []

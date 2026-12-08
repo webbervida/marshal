@@ -1,0 +1,31 @@
+# Multi-window, multi-burn-rate alerts (Google SRE workbook pattern) for the 99.95% redirect objective
+# and the 99.9% create objective. Validated by Marshal's tests; we do not run a monitoring stack here.
+groups:
+  - name: shortlink-slo
+    rules:
+      - record: shortlink:redirect_errors:ratio_rate5m
+        expr: sum(rate(http_server_requests_seconds_count{uri="/{code}",status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count{uri="/{code}"}[5m]))
+      - record: shortlink:redirect_errors:ratio_rate1h
+        expr: sum(rate(http_server_requests_seconds_count{uri="/{code}",status=~"5.."}[1h])) / sum(rate(http_server_requests_seconds_count{uri="/{code}"}[1h]))
+      - record: shortlink:redirect_errors:ratio_rate6h
+        expr: sum(rate(http_server_requests_seconds_count{uri="/{code}",status=~"5.."}[6h])) / sum(rate(http_server_requests_seconds_count{uri="/{code}"}[6h]))
+      - record: shortlink:redirect_errors:ratio_rate30m
+        expr: sum(rate(http_server_requests_seconds_count{uri="/{code}",status=~"5.."}[30m])) / sum(rate(http_server_requests_seconds_count{uri="/{code}"}[30m]))
+      - alert: ShortlinkRedirectBudgetBurnFast
+        # 14.4x burn over 1h (and 5m to reset quickly): 2% of a 30-day budget in an hour
+        expr: shortlink:redirect_errors:ratio_rate1h > (14.4 * 0.0005) and shortlink:redirect_errors:ratio_rate5m > (14.4 * 0.0005)
+        labels: {severity: page, slo: redirect-availability}
+        annotations: {summary: "Redirect error budget burning fast (14.4x)", runbook: "docs/RUNBOOK.md#redirect-errors"}
+      - alert: ShortlinkRedirectBudgetBurnSlow
+        # 6x burn over 6h (and 30m): 5% of a 30-day budget in six hours
+        expr: shortlink:redirect_errors:ratio_rate6h > (6 * 0.0005) and shortlink:redirect_errors:ratio_rate30m > (6 * 0.0005)
+        labels: {severity: ticket, slo: redirect-availability}
+        annotations: {summary: "Redirect error budget burning (6x)", runbook: "docs/RUNBOOK.md#redirect-errors"}
+      - alert: ShortlinkCreateBudgetBurnFast
+        expr: (sum(rate(http_server_requests_seconds_count{uri="/api/v1/links",method="POST",status=~"5.."}[1h])) / sum(rate(http_server_requests_seconds_count{uri="/api/v1/links",method="POST"}[1h]))) > (14.4 * 0.001)
+        labels: {severity: page, slo: create-availability}
+        annotations: {summary: "Create error budget burning fast (14.4x)", runbook: "docs/RUNBOOK.md#create-errors"}
+      - alert: ShortlinkClicksDropped
+        expr: rate(shortlink_clicks_dropped_total[15m]) > 0
+        labels: {severity: ticket, slo: click-capture}
+        annotations: {summary: "Click capture is dropping events", runbook: "docs/RUNBOOK.md#clicks-dropped"}

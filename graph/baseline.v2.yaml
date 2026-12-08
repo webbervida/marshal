@@ -1,0 +1,16 @@
+# Single-agent baseline, v2 (measurement only; deliberately not an SDLC). As baseline.v1, plus: the gates
+# declare CTX:upstream, so a change another team merges during the run is measured on the merged result, as
+# the graph's verifiers are. One implementer agent receives the raw ticket and the same frozen contract, base,
+# tools, sandbox and budget as a Marshal run. One attempt, no rework, no design/plan/review stages. The gates
+# only MEASURE the result; they never send feedback back.
+name: baseline.v2
+requireAllStages: false
+nodes:
+  - {id: BASE, stage: IMPLEMENTATION, kind: AGENT, role: implementer, deps: [], maxAttempts: 1, timeout: PT2H,
+     description: "one agent, whole ticket, same contract/tools/sandbox"}
+  - {id: T1, stage: TESTING, kind: GATE, deps: [BASE], maxAttempts: 1, reqs: ["CTX:upstream"],
+     description: "acceptance + holdout (measure only)"}
+  - {id: T2, stage: TESTING, kind: GATE, deps: [BASE], maxAttempts: 1, reqs: ["CTX:upstream"],
+     description: "security and ticket constraints (measure only)"}
+  - {id: T4, stage: TESTING, kind: GATE, deps: [BASE], maxAttempts: 1, reqs: ["CTX:upstream"],
+     description: "quality (measure only)"}

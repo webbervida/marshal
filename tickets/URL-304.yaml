@@ -1,0 +1,21 @@
+key: URL-304
+type: Task
+priority: Low
+status: To Do
+labels: [shortener, brownfield, tests, docs]
+summary: Fix stale README and raise test strength
+reporter: eng:links-team
+description: |
+  The README's "Configuration" section is out of date, and the domain package's tests leave mutants alive.
+acceptance_criteria:
+  - id: AC-1
+    text: README configuration section matches application.yml exactly (every property, correct defaults).
+  - id: AC-2
+    text: Domain package mutation score rises by at least 2 points, with new tests that kill surviving mutants. Survivors that no test can kill (equivalent mutants) are listed with a one-line reason in src/test/resources/equivalent-mutants.md.
+  - id: AC-3
+    text: Zero production-code changes (src/main is byte-identical).
+constraints:
+  frozen_paths: ["src/main/**"]
+  api: unchanged
+  contract: characterization
+  mutation_score: {min_change: 2}

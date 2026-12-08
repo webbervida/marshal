@@ -1,0 +1,22 @@
+key: URL-302
+type: Task
+priority: Medium
+status: To Do
+labels: [shortener, brownfield, refactor]
+summary: Split LinkService into focused services
+reporter: eng:links-team
+description: |
+  LinkService has grown into a god-service (creation, validation, resolution, analytics queries, admin).
+  Split it along those responsibilities. Behaviour must not change.
+acceptance_criteria:
+  - id: AC-1
+    text: No class in the domain package exceeds 250 lines; each service has one responsibility.
+  - id: AC-2
+    text: The public HTTP API is unchanged (openapi diff is empty) and the full existing suite passes unchanged.
+  - id: AC-3
+    text: The mutation score of the domain package does not drop.
+constraints:
+  frozen_existing_tests: true
+  api: unchanged
+  contract: characterization
+  mutation_score: {min_change: 0}

@@ -1,0 +1,122 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] ----------------------< app.shortlink:shortlink >-----------------------
+[INFO] Building shortlink 0.1.0-SNAPSHOT
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[WARNING] The artifact io.rest-assured:json-path:jar:7.0.0 has been relocated to io.rest-assured:json-path-gpath:jar:7.0.0: json-path is called json-path-gpath since REST Assured 7.0.0. Use io.rest-assured:json-path-gpath instead, since json-path is removed in REST Assured 8.0.0.
+[INFO] 
+[INFO] --- jacoco:0.8.16:prepare-agent (prepare) @ shortlink ---
+[INFO] argLine set to -javaagent:/home/agent/.m2/repository/org/jacoco/org.jacoco.agent/0.8.16/org.jacoco.agent-0.8.16-runtime.jar=destfile=/workspace/ws/target/jacoco.exec
+[WARNING] Goal makeAggregateBom requires online mode for execution but Maven is currently offline, skipping
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ shortlink ---
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] Copying 2 resources from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ shortlink ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 65 source files with javac [debug parameters release 21] to target/classes
+[WARNING] /workspace/ws/src/main/java/app/shortlink/domain/CreationRateLimiter.java:[10,8] [MissingSummary] A summary line is required on public/protected Javadocs.
+    (see https://google.github.io/styleguide/javaguide.html#s7.2-summary-fragment)
+[WARNING] /workspace/ws/src/main/java/app/shortlink/config/ShortlinkProperties.java:[26,9] [MissingSummary] A summary line is required on public/protected Javadocs.
+    (see https://google.github.io/styleguide/javaguide.html#s7.2-summary-fragment)
+[WARNING] /workspace/ws/src/main/java/app/shortlink/config/ShortlinkProperties.java:[29,9] [MissingSummary] A summary line is required on public/protected Javadocs.
+    (see https://google.github.io/styleguide/javaguide.html#s7.2-summary-fragment)
+[WARNING] /workspace/ws/src/main/java/app/shortlink/config/ShortlinkProperties.java:[33,8] [MissingSummary] A summary line is required on public/protected Javadocs.
+    (see https://google.github.io/styleguide/javaguide.html#s7.2-summary-fragment)
+[WARNING] /workspace/ws/src/main/java/app/shortlink/config/ShortlinkProperties.java:[44,8] [MissingSummary] A summary line is required on public/protected Javadocs.
+    (see https://google.github.io/styleguide/javaguide.html#s7.2-summary-fragment)
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ shortlink ---
+[INFO] Copying 1 resource from src/test/resources to target/test-classes
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ shortlink ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 29 source files with javac [debug parameters release 21] to target/test-classes
+[INFO] 
+[INFO] --- surefire:3.5.6:test (default-test) @ shortlink ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+23:31:47.603 [main] INFO com.tngtech.archunit.ArchConfiguration -- Reading ArchUnit properties from file:/workspace/ws/target/test-classes/archunit.properties
+[INFO] Running app.shortlink.contract.CrossCheckHttpTest
+23:31:47.750 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [app.shortlink.contract.CrossCheckHttpTest]: CrossCheckHttpTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+23:31:47.819 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration app.shortlink.ShortlinkApplication for test class app.shortlink.contract.CrossCheckHttpTest
+23:31:47.885 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [app.shortlink.contract.CrossCheckHttpTest]: CrossCheckHttpTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+23:31:47.886 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [app.shortlink.contract.ContractTestBase]: ContractTestBase does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+23:31:47.887 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration app.shortlink.ShortlinkApplication for test class app.shortlink.contract.CrossCheckHttpTest
+{"@timestamp":"2026-12-03T23:31:48.169566293Z","log":{"level":"INFO","logger":"app.shortlink.contract.CrossCheckHttpTest"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Starting CrossCheckHttpTest using Java 21.0.13.1 with PID 103 (started by agent in /workspace/ws)","tags":["COMMONS-LOGGING"],"ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:48.173915779Z","log":{"level":"INFO","logger":"app.shortlink.contract.CrossCheckHttpTest"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"No active profile set, falling back to 1 default profile: \"default\"","tags":["COMMONS-LOGGING"],"ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:48.807650575Z","log":{"level":"INFO","logger":"org.springframework.data.repository.config.RepositoryConfigurationDelegate"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Bootstrapping Spring Data JDBC repositories in DEFAULT mode.","tags":["COMMONS-LOGGING"],"ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:48.827051502Z","log":{"level":"INFO","logger":"org.springframework.data.repository.config.RepositoryConfigurationDelegate"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Finished Spring Data repository scanning in 15 ms. Found 0 JDBC repository interfaces.","tags":["COMMONS-LOGGING"],"ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.189272081Z","log":{"level":"INFO","logger":"org.springframework.boot.tomcat.TomcatWebServer"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Tomcat initialized with port 0 (http)","tags":["COMMONS-LOGGING"],"ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.198926167Z","log":{"level":"INFO","logger":"org.apache.catalina.core.StandardService"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Starting service [Tomcat]","ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.199270093Z","log":{"level":"INFO","logger":"org.apache.catalina.core.StandardEngine"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Starting Servlet engine: [Apache Tomcat/11.0.27]","ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.220212974Z","log":{"level":"INFO","logger":"org.springframework.boot.web.context.servlet.WebApplicationContextInitializer"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Root WebApplicationContext: initialization completed in 905 ms","tags":["COMMONS-LOGGING"],"ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.463542955Z","log":{"level":"INFO","logger":"com.zaxxer.hikari.HikariDataSource"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"HikariPool-1 - Starting...","ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.526383017Z","log":{"level":"INFO","logger":"com.zaxxer.hikari.pool.HikariPool"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@bc60f71","ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.527649707Z","log":{"level":"INFO","logger":"com.zaxxer.hikari.HikariDataSource"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"HikariPool-1 - Start completed.","ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.542468981Z","log":{"level":"INFO","logger":"org.flywaydb.core.FlywayExecutor"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Database: jdbc:postgresql://localhost:5432/shortlink (PostgreSQL 17.12)","ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.569831046Z","log":{"level":"INFO","logger":"org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Schema history table \"public\".\"flyway_schema_history\" does not exist yet","ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.571688112Z","log":{"level":"INFO","logger":"org.flywaydb.core.internal.command.DbValidate"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Successfully validated 2 migrations (execution time 00:00.009s)","ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.577991284Z","log":{"level":"INFO","logger":"org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Creating Schema History table \"public\".\"flyway_schema_history\" ...","ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.597548013Z","log":{"level":"INFO","logger":"org.flywaydb.core.internal.command.DbMigrate"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Current version of schema \"public\": << Empty Schema >>","ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.600550612Z","log":{"level":"INFO","logger":"org.flywaydb.core.internal.command.DbMigrate"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Migrating schema \"public\" to version \"1 - baseline\"","ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.613453525Z","log":{"level":"INFO","logger":"org.flywaydb.core.internal.command.DbMigrate"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Migrating schema \"public\" to version \"2 - links keys clicks\"","ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:49.621693202Z","log":{"level":"INFO","logger":"org.flywaydb.core.internal.command.DbMigrate"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Successfully applied 2 migrations to schema \"public\", now at version v2 (execution time 00:00.007s)","ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:50.145630127Z","log":{"level":"INFO","logger":"org.springframework.boot.actuate.endpoint.web.EndpointLinksResolver"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Exposing 4 endpoints beneath base path '/actuator'","tags":["COMMONS-LOGGING"],"ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:50.178703519Z","log":{"level":"INFO","logger":"org.springframework.boot.tomcat.TomcatWebServer"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Tomcat started on port 44707 (http) with context path '/'","tags":["COMMONS-LOGGING"],"ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:50.182751588Z","log":{"level":"INFO","logger":"app.shortlink.contract.CrossCheckHttpTest"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Started CrossCheckHttpTest in 2.235 seconds (process running for 3.063)","tags":["COMMONS-LOGGING"],"ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:50.239567400Z","log":{"level":"INFO","logger":"app.shortlink.config.DomainConfig"},"process":{"pid":103,"thread":{"name":"main"}},"service":{"name":"shortlink"},"message":"Imported 200 bootstrap API key(s)","ecs":{"version":"8.11"}}
+Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (/home/agent/.m2/repository/net/bytebuddy/byte-buddy-agent/1.18.17/byte-buddy-agent-1.18.17.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+{"@timestamp":"2026-12-03T23:31:50.780628194Z","log":{"level":"INFO","logger":"org.apache.catalina.core.ContainerBase.[Tomcat].[localhost].[/]"},"process":{"pid":103,"thread":{"name":"tomcat-handler-0"}},"service":{"name":"shortlink"},"message":"Initializing Spring DispatcherServlet 'dispatcherServlet'","ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:50.780909506Z","log":{"level":"INFO","logger":"org.springframework.web.servlet.DispatcherServlet"},"process":{"pid":103,"thread":{"name":"tomcat-handler-0"}},"service":{"name":"shortlink"},"message":"Initializing Servlet 'dispatcherServlet'","tags":["COMMONS-LOGGING"],"ecs":{"version":"8.11"}}
+{"@timestamp":"2026-12-03T23:31:50.781819636Z","log":{"level":"INFO","logger":"org.springframework.web.servlet.DispatcherServlet"},"process":{"pid":103,"thread":{"name":"tomcat-handler-0"}},"service":{"name":"shortlink"},"message":"Completed initialization in 0 ms","tags":["COMMONS-LOGGING"],"ecs":{"version":"8.11"}}
+[ERROR] Tests run: 15, Failures: 3, Errors: 0, Skipped: 0, Time elapsed: 7.260 s <<< FAILURE! -- in app.shortlink.contract.CrossCheckHttpTest
+[ERROR] app.shortlink.contract.CrossCheckHttpTest.f06_replayAfterExpiryStillReturnsTheLink -- Time elapsed: 3.528 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: {"detail":"expiresAt must be in the future","instance":"/api/v1/links","status":400,"title":"Bad request","type":"urn:shortlink:problem:bad-request"} ==> expected: <200> but was: <400>
+	at app.shortlink.contract.CrossCheckHttpTest.f06_replayAfterExpiryStillReturnsTheLink(CrossCheckHttpTest.java:110)
+
+[ERROR] app.shortlink.contract.CrossCheckHttpTest.f04_acceptedAliasErrorRedirects -- Time elapsed: 0.015 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: {"timestamp":"2026-12-03T23:31:54.445Z","status":999,"error":"None"} ==> expected: <302> but was: <500>
+	at app.shortlink.contract.CrossCheckHttpTest.f04_acceptedAliasErrorRedirects(CrossCheckHttpTest.java:83)
+
+[ERROR] app.shortlink.contract.CrossCheckHttpTest.f15_sharpSHostIsNotRetargeted -- Time elapsed: 0.013 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: expected: <https://xn--fa-hia.de/x> but was: <https://fass.de/x>
+	at app.shortlink.contract.CrossCheckHttpTest.f15_sharpSHostIsNotRetargeted(CrossCheckHttpTest.java:154)
+
+[INFO] 
+[INFO] Results:
+[INFO] 
+[ERROR] Failures: 
+[ERROR]   CrossCheckHttpTest.f04_acceptedAliasErrorRedirects:83 {"timestamp":"2026-12-03T23:31:54.445Z","status":999,"error":"None"} ==> expected: <302> but was: <500>
+[ERROR]   CrossCheckHttpTest.f06_replayAfterExpiryStillReturnsTheLink:110 {"detail":"expiresAt must be in the future","instance":"/api/v1/links","status":400,"title":"Bad request","type":"urn:shortlink:problem:bad-request"} ==> expected: <200> but was: <400>
+[ERROR]   CrossCheckHttpTest.f15_sharpSHostIsNotRetargeted:154 expected: <https://xn--fa-hia.de/x> but was: <https://fass.de/x>
+[INFO] 
+[ERROR] Tests run: 15, Failures: 3, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  11.692 s
+[INFO] Finished at: 2026-12-03T23:31:55Z
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.6:test (default-test) on project shortlink: There are test failures.
+[ERROR] 
+[ERROR] See /workspace/ws/target/surefire-reports for the individual test results.
+[ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException

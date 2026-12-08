@@ -1,0 +1,4 @@
+# Code owners. Changes to owned paths need that team's approval before release.
+*                                          @links-team
+src/main/java/app/shortlink/security/**    @platform
+src/main/resources/db/migration/**         @links-team @data-platform

@@ -1,0 +1,71 @@
+key: URL-101
+type: Story
+priority: High
+status: To Do
+labels: [shortener, greenfield]
+summary: Short links with redirects, owner API keys and click analytics
+reporter: product:links-team
+description: |
+  Build the first version of an internal URL shortener service. Owners create short links through an
+  authenticated API; anyone can follow a short link; owners see click analytics for their links.
+  The service must be safe to expose (no open-redirect chains, no SSRF surface, no raw personal data
+  stored) and must keep serving redirects when the database is briefly unavailable.
+acceptance_criteria:
+  - id: AC-1
+    text: >-
+      POST /api/v1/links (header X-Api-Key) creates a link for the key's owner. Body {url, alias?, expiresAt?}
+      where expiresAt is an ISO-8601 instant (e.g. 2026-12-31T23:59:59Z). 201 with {code, url, expiresAt}. Without alias the code is 7 characters of [A-Za-z0-9] from SecureRandom,
+      retried on collision. Header Idempotency-Key (scoped per owner) makes a retry with the same body return 200 with
+      the same link; reusing the key with a different body answers 409.
+  - id: AC-2
+    text: >-
+      url must be absolute http/https, at most 2048 chars, no userinfo; hosts are converted to punycode; links to
+      this service's own host (property shortlink.public-host, default localhost) or to known shortener domains
+      (property shortlink.blocked-hosts, default bit.ly,tinyurl.com,t.co,goo.gl,ow.ly) are refused with 400, including
+      their subdomains.
+  - id: AC-3
+    text: >-
+      alias is 3-32 chars of [A-Za-z0-9_-], case-sensitive, not a reserved word (api, admin, actuator, health,
+      static, assets; reserved words match case-insensitively); duplicates answer 409.
+  - id: AC-4
+    text: >-
+      GET /{code} answers 302 with Location = target and Cache-Control: private, no-store; 404 for unknown codes;
+      410 for expired or disabled links. All errors are RFC 9457 Problem Details.
+  - id: AC-5
+    text: >-
+      Owners can list their links (GET /api/v1/links), read one (GET /api/v1/links/{code}) and disable one
+      (DELETE /api/v1/links/{code} answers 204; then GET /{code} answers 410 immediately). The list response is
+      {links: [{code, url, expiresAt, disabled}]}. Another owner's link answers 403.
+      GET /api/v1/links/{code} returns {code, url, expiresAt, disabled}. Unknown codes on the owner API answer 404
+      (after authentication). Missing or invalid API key answers 401.
+  - id: AC-6
+    text: >-
+      Each redirect records a click asynchronously (bounded queue, batched writes, a drop counter metric) and never
+      slows or fails the redirect (drop counter metric name: shortlink.clicks.dropped). Stored per click: timestamp, referrer host only, user-agent class
+      (browser/bot/other), and a visitor hash = SHA-256(ip + daily salt); raw IPs and URL query strings are never
+      stored or logged.
+  - id: AC-7
+    text: >-
+      GET /api/v1/links/{code}/stats (owner only) returns JSON {code, totalClicks, clicksByDay: [{date, clicks}],
+      topReferrers: [{host, clicks}] (top 5), userAgents: {browser, bot, other}, uniqueVisitorsByDay: [{date, visitors}]}
+      with dates in UTC (YYYY-MM-DD). Clicks appear in stats within 5 seconds.
+  - id: AC-8
+    text: >-
+      Redirects are served from a cache (30 s TTL) and keep working for cached codes while the database is down;
+      disabling a link evicts it locally.
+  - id: AC-9
+    text: >-
+      Link creation is rate limited per owner (default 60/minute) with a limit shared across instances through
+      Postgres; exceeding it answers 429 with Retry-After.
+  - id: AC-10
+    text: >-
+      Actuator liveness and readiness probes are exposed; API keys are stored only as SHA-256 hashes; bootstrap keys
+      come from property shortlink.security.bootstrap-keys as owner:key pairs.
+definition_of_ready: [acceptance criteria present, testable, no open questions]
+definition_of_done:
+  - frozen acceptance contract green and holdout green in a fresh sandbox
+  - no skipped tests; executed test manifest matches the contract lock
+  - ArchUnit, Error Prone, Spotless clean; PIT reported for the domain package
+  - security gate clean (no secrets, no new dependencies, no outbound network code)
+  - docs updated (README API section, ADRs for key decisions)
+  - change record produced; human sign-off

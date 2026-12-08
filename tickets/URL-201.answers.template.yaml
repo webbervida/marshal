@@ -1,0 +1,18 @@
+# Answers to the clarifying questions of a Scenario C run. Copy this file to runs/<run-id>/answers.yaml, replace
+# every <...>, then sign H1. Plain sentences are fine: the analyst turns the answers into numbered requirements,
+# and the person who signs H2 checks those requirements before anything is built. The format is forgiving on
+# purpose; the structure is checked at H2, on the spec, not here.
+answered_by: <your signing principal, e.g. owner@example.com>
+answers:
+  - topic: scope
+    answer: >-
+      <which goal(s) this ticket covers; anything split off goes to its own ticket>
+  - topic: <the goal in scope>
+    answer: >-
+      <its rules, in plain words: who sees what, limits, privacy>
+  - topic: <a deferred goal>
+    answer: >-
+      Deferred to its own ticket. Revisit when <trigger>.
+  - topic: acceptance criteria
+    answer: >-
+      <routes, status codes and fields that mark the ticket done>

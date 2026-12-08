@@ -1,0 +1,300 @@
+openapi: 3.1.0
+info:
+  title: shortlink
+  version: 0.1.0
+  description: |
+    URL shortener with click analytics (ticket URL-101).
+    All errors are RFC 9457 Problem Details (application/problem+json),
+    type = urn:shortlink:problem:<slug>.
+servers:
+  - url: http://localhost:8080
+tags:
+  - name: links
+  - name: redirect
+  - name: ops
+paths:
+  /api/v1/links:
+    post:
+      tags: [links]
+      operationId: createLink
+      summary: Create a short link owned by the caller
+      description: |
+        Rate limited per owner (default 60/min, shared across instances). Every authenticated
+        request counts, including idempotent replays and rejected bodies (Q5).
+      security: [{ apiKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateLinkRequest' }
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location:
+              description: /api/v1/links/{code}
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Link' }
+        '200':
+          description: Idempotent replay (same owner, same Idempotency-Key, same body); same link
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Link' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      tags: [links]
+      operationId: listLinks
+      summary: List the caller's links
+      security: [{ apiKey: [] }]
+      responses:
+        '200':
+          description: The caller's links only
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LinkList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/v1/links/{code}:
+    parameters:
+      - $ref: '#/components/parameters/Code'
+    get:
+      tags: [links]
+      operationId: getLink
+      security: [{ apiKey: [] }]
+      responses:
+        '200':
+          description: The caller's link
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LinkDetails' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    delete:
+      tags: [links]
+      operationId: disableLink
+      summary: Disable the caller's link (idempotent); evicts it from the local redirect cache
+      security: [{ apiKey: [] }]
+      responses:
+        '204': { description: Disabled, empty body }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/v1/links/{code}/stats:
+    parameters:
+      - $ref: '#/components/parameters/Code'
+    get:
+      tags: [links]
+      operationId: getLinkStats
+      security: [{ apiKey: [] }]
+      responses:
+        '200':
+          description: Click statistics (clicks visible within 5 s)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Stats' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /{code}:
+    parameters:
+      - $ref: '#/components/parameters/Code'
+    get:
+      tags: [redirect]
+      operationId: redirect
+      summary: Public redirect; records a click asynchronously
+      security: []
+      responses:
+        '302':
+          description: Redirect to the stored normalized target url
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+            Cache-Control:
+              schema: { type: string, const: 'private, no-store' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { $ref: '#/components/responses/Gone' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /actuator/health/liveness:
+    get:
+      tags: [ops]
+      security: []
+      responses:
+        '200': { $ref: '#/components/responses/Health' }
+        '503': { $ref: '#/components/responses/Health' }
+  /actuator/health/readiness:
+    get:
+      tags: [ops]
+      security: []
+      responses:
+        '200': { $ref: '#/components/responses/Health' }
+        '503': { $ref: '#/components/responses/Health' }
+  /actuator/metrics/{name}:
+    get:
+      tags: [ops]
+      summary: Micrometer metric, e.g. shortlink.clicks.dropped
+      security: []
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Metric
+          content:
+            application/json:
+              schema: { type: object }
+        '404': { description: Unknown metric }
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+  parameters:
+    Code:
+      name: code
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Scoped per owner. Same key + same body -> 200 replay; same key + different body -> 409.
+      schema: { type: string, minLength: 1, maxLength: 255 }
+  schemas:
+    CreateLinkRequest:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          maxLength: 2048
+          description: Absolute http/https, no userinfo, not this service's host or a blocked shortener host
+        alias:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{3,32}$'
+          description: Case-sensitive; reserved words (api, admin, actuator, health, static, assets) refused case-insensitively
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: ISO-8601 instant, must be after now
+    Link:
+      type: object
+      required: [code, url, expiresAt]
+      properties:
+        code: { type: string, examples: ['aZ3k9Qx'] }
+        url: { type: string, description: Normalized url (punycode host) }
+        expiresAt: { type: [string, 'null'], format: date-time }
+    LinkDetails:
+      allOf:
+        - $ref: '#/components/schemas/Link'
+        - type: object
+          required: [disabled]
+          properties:
+            disabled: { type: boolean }
+    LinkList:
+      type: object
+      required: [links]
+      properties:
+        links:
+          type: array
+          items: { $ref: '#/components/schemas/LinkDetails' }
+    Stats:
+      type: object
+      required: [code, totalClicks, clicksByDay, topReferrers, userAgents, uniqueVisitorsByDay]
+      properties:
+        code: { type: string }
+        totalClicks: { type: integer, format: int64, minimum: 0 }
+        clicksByDay:
+          description: Ascending by UTC date, only days with >= 1 click
+          type: array
+          items:
+            type: object
+            required: [date, clicks]
+            properties:
+              date: { type: string, format: date, pattern: '^\d{4}-\d{2}-\d{2}$' }
+              clicks: { type: integer, format: int64 }
+        topReferrers:
+          description: At most 5, by clicks descending; clicks without Referer excluded
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [host, clicks]
+            properties:
+              host: { type: string }
+              clicks: { type: integer, format: int64 }
+        userAgents:
+          type: object
+          required: [browser, bot, other]
+          properties:
+            browser: { type: integer, format: int64 }
+            bot: { type: integer, format: int64 }
+            other: { type: integer, format: int64 }
+        uniqueVisitorsByDay:
+          description: Distinct visitor hashes per UTC day, ascending, only days with >= 1 click
+          type: array
+          items:
+            type: object
+            required: [date, visitors]
+            properties:
+              date: { type: string, format: date, pattern: '^\d{4}-\d{2}-\d{2}$' }
+              visitors: { type: integer, format: int64 }
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri, examples: ['urn:shortlink:problem:invalid-request'] }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+  responses:
+    BadRequest:
+      description: Invalid input (url, alias, expiresAt, malformed JSON, Idempotency-Key too long)
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    Unauthorized:
+      description: Missing or unknown X-Api-Key
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    Forbidden:
+      description: Link belongs to another owner
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    NotFound:
+      description: Unknown code
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    Conflict:
+      description: Alias taken (urn:shortlink:problem:alias-taken) or Idempotency-Key reused with a different body (urn:shortlink:problem:idempotency-conflict)
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    Gone:
+      description: Link expired (urn:shortlink:problem:link-expired) or disabled (urn:shortlink:problem:link-disabled)
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    TooManyRequests:
+      description: Per-owner creation rate limit exceeded
+      headers:
+        Retry-After:
+          description: Whole seconds (>= 1) until the window resets
+          schema: { type: integer, minimum: 1 }
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    Unavailable:
+      description: Database unavailable and the answer is not cached
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    Health:
+      description: Probe status
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              status: { type: string, enum: [UP, DOWN] }

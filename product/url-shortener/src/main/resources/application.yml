@@ -1,0 +1,68 @@
+spring:
+  application:
+    name: shortlink
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/shortlink}
+    username: ${DB_USER:shortlink}
+    password: ${DB_PASSWORD:shortlink}
+    hikari:
+      connection-timeout: 2000
+      validation-timeout: 1000
+      maximum-pool-size: 10
+  flyway:
+    enabled: true
+    postgresql:
+      # Flyway otherwise holds a transaction on its lock connection, and CREATE INDEX CONCURRENTLY (the
+      # zero-downtime pattern in CONVENTIONS.md) waits for it forever.
+      transactional-lock: false
+  mvc:
+    problemdetails:
+      enabled: true
+  web:
+    error:
+      # Container error dispatch target (Boot 4 reads spring.web.error.path, not server.error.path). Two path
+      # segments, so it can never shadow a redirect alias (GET /{code} matches one segment only).
+      path: /_internal/error
+
+server:
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+shortlink:
+  # This service's own host; links to it or its subdomains are refused.
+  public-host: localhost
+  # Known shortener domains; links to them or their subdomains are refused.
+  blocked-hosts: bit.ly,tinyurl.com,t.co,goo.gl,ow.ly
+  security:
+    # Comma-separated owner:key pairs, upserted as SHA-256 hashes at startup. A secret: set it from the environment.
+    bootstrap-keys: ""
+  rate-limit:
+    # POST /api/v1/links per owner per one-minute window, shared by all instances via Postgres (ADR 0002).
+    creations-per-minute: 60
+  cache:
+    redirect-ttl: 30s
+    max-size: 100000
+  clicks:
+    queue-capacity: 10000
+    batch-size: 500
+    flush-interval: 1s
+  features:
+    # Campaigns on links and the campaign stats route (ADR 0010). Turn on only after every instance runs this release.
+    campaigns: false
+
+logging:
+  structured:
+    format:
+      console: ecs

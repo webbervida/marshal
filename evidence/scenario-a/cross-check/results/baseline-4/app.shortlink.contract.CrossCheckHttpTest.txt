@@ -1,0 +1,16 @@
+-------------------------------------------------------------------------------
+Test set: app.shortlink.contract.CrossCheckHttpTest
+-------------------------------------------------------------------------------
+Tests run: 15, Failures: 3, Errors: 0, Skipped: 0, Time elapsed: 7.260 s <<< FAILURE! -- in app.shortlink.contract.CrossCheckHttpTest
+app.shortlink.contract.CrossCheckHttpTest.f06_replayAfterExpiryStillReturnsTheLink -- Time elapsed: 3.528 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: {"detail":"expiresAt must be in the future","instance":"/api/v1/links","status":400,"title":"Bad request","type":"urn:shortlink:problem:bad-request"} ==> expected: <200> but was: <400>
+	at app.shortlink.contract.CrossCheckHttpTest.f06_replayAfterExpiryStillReturnsTheLink(CrossCheckHttpTest.java:110)
+
+app.shortlink.contract.CrossCheckHttpTest.f04_acceptedAliasErrorRedirects -- Time elapsed: 0.015 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: {"timestamp":"2026-12-03T23:31:54.445Z","status":999,"error":"None"} ==> expected: <302> but was: <500>
+	at app.shortlink.contract.CrossCheckHttpTest.f04_acceptedAliasErrorRedirects(CrossCheckHttpTest.java:83)
+
+app.shortlink.contract.CrossCheckHttpTest.f15_sharpSHostIsNotRetargeted -- Time elapsed: 0.013 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: expected: <https://xn--fa-hia.de/x> but was: <https://fass.de/x>
+	at app.shortlink.contract.CrossCheckHttpTest.f15_sharpSHostIsNotRetargeted(CrossCheckHttpTest.java:154)
+

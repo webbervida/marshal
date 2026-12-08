@@ -1,0 +1,266 @@
+ticket: URL-101
+reqs:
+  # AC-1: creation
+  - id: REQ-001
+    text: "POST /api/v1/links with a valid X-Api-Key and body {url, alias?, expiresAt?} creates a link owned by the key's owner and answers 201 with {code, url, expiresAt}."
+    source: [AC-1]
+    acceptance:
+      - "POST /api/v1/links with valid X-Api-Key and {url:'https://example.com/a'} -> 201"
+      - "response body has fields code, url, expiresAt"
+      - "GET /api/v1/links with the same key lists the new code; with another owner's key, GET /api/v1/links/{code} -> 403"
+  - id: REQ-002
+    text: "expiresAt is accepted as an ISO-8601 instant (e.g. 2026-12-31T23:59:59Z) and echoed in the response."
+    source: [AC-1]
+    acceptance:
+      - "POST /api/v1/links with expiresAt '2027-12-31T23:59:59Z' -> 201, body.expiresAt represents the same instant"
+  - id: REQ-003
+    text: "Without alias the code is 7 characters of [A-Za-z0-9] generated from SecureRandom, retried on collision."
+    source: [AC-1]
+    acceptance:
+      - "POST /api/v1/links without alias -> 201, body.code matches ^[A-Za-z0-9]{7}$"
+      - "many creations without alias all return distinct codes and all succeed (collision is retried, not surfaced as an error)"
+  - id: REQ-004
+    text: "A retry with the same Idempotency-Key and the same body by the same owner returns 200 with the same link."
+    source: [AC-1]
+    acceptance:
+      - "POST twice with same key, same Idempotency-Key, same body -> first 201, second 200"
+      - "second response body.code equals first body.code; no second link appears in GET /api/v1/links"
+  - id: REQ-005
+    text: "Reusing an Idempotency-Key with a different body answers 409."
+    source: [AC-1]
+    acceptance:
+      - "POST with Idempotency-Key K and body A -> 201; POST with K and body B (different url) -> 409 Problem Details"
+  - id: REQ-006
+    text: "Idempotency-Key is scoped per owner."
+    source: [AC-1]
+    acceptance:
+      - "owner A and owner B each POST with the same Idempotency-Key -> both 201 with different codes"
+
+  # AC-2: url validation
+  - id: REQ-007
+    text: "url must be absolute http or https; otherwise refused with 400."
+    source: [AC-2]
+    acceptance:
+      - "POST with url 'ftp://example.com/x' -> 400 Problem Details"
+      - "POST with url 'javascript:alert(1)' -> 400"
+      - "POST with relative url '/path' -> 400"
+  - id: REQ-008
+    text: "url must be at most 2048 characters."
+    source: [AC-2]
+    acceptance:
+      - "POST with a 2048-char http(s) url -> 201"
+      - "POST with a 2049-char http(s) url -> 400"
+  - id: REQ-009
+    text: "url must not contain userinfo."
+    source: [AC-2]
+    acceptance:
+      - "POST with url 'https://user:pass@example.com/' -> 400"
+      - "POST with url 'https://user@example.com/' -> 400"
+  - id: REQ-010
+    text: "Hosts are converted to punycode."
+    source: [AC-2]
+    acceptance:
+      - "POST with url 'https://bücher.example/x' -> 201; GET /{code} Location host is 'xn--bcher-kva.example'"
+  - id: REQ-011
+    text: "Links to this service's own host (property shortlink.public-host, default localhost) or its subdomains are refused with 400."
+    source: [AC-2]
+    acceptance:
+      - "with defaults, POST url 'http://localhost/x' -> 400"
+      - "with defaults, POST url 'http://sub.localhost/x' -> 400"
+      - "with shortlink.public-host=sho.rt, POST url 'https://sho.rt/abc' -> 400"
+  - id: REQ-012
+    text: "Links to known shortener domains (property shortlink.blocked-hosts, default bit.ly,tinyurl.com,t.co,goo.gl,ow.ly) or their subdomains are refused with 400."
+    source: [AC-2]
+    acceptance:
+      - "POST url 'https://bit.ly/x', 'https://tinyurl.com/x', 'https://t.co/x', 'https://goo.gl/x', 'https://ow.ly/x' -> 400 each"
+      - "POST url 'https://www.bit.ly/x' -> 400"
+      - "POST url 'https://notbit.ly/x' -> 201 (suffix match is on label boundary only)"
+      - "host comparison is case-insensitive: 'https://BIT.LY/x' -> 400"
+
+  # AC-3: alias
+  - id: REQ-013
+    text: "alias is 3-32 characters of [A-Za-z0-9_-]."
+    source: [AC-3]
+    acceptance:
+      - "POST alias 'abc' (3) and a 32-char alias -> 201, body.code equals the alias"
+      - "POST alias 'ab' (2), a 33-char alias, or 'a b!' -> 400"
+  - id: REQ-014
+    text: "alias is case-sensitive."
+    source: [AC-3]
+    acceptance:
+      - "POST alias 'MyLink1' then alias 'mylink1' -> both 201; GET /MyLink1 and GET /mylink1 redirect to their own targets"
+  - id: REQ-015
+    text: "alias must not be a reserved word (api, admin, actuator, health, static, assets), matched case-insensitively."
+    source: [AC-3]
+    acceptance:
+      - "POST alias 'api', 'admin', 'actuator', 'health', 'static', 'assets' -> rejected (see Q1), no link created"
+      - "POST alias 'ADMIN' or 'Health' -> rejected the same way"
+  - id: REQ-016
+    text: "A duplicate alias answers 409."
+    source: [AC-3]
+    acceptance:
+      - "POST alias X -> 201; POST alias X again (any owner, different body / no Idempotency-Key) -> 409 Problem Details"
+
+  # AC-4: redirect
+  - id: REQ-017
+    text: "GET /{code} answers 302 with Location = target and Cache-Control: private, no-store."
+    source: [AC-4]
+    acceptance:
+      - "GET /{code} (no auth, redirects not followed) -> 302"
+      - "header Location equals the stored target url"
+      - "header Cache-Control is 'private, no-store'"
+  - id: REQ-018
+    text: "GET /{code} answers 404 for unknown codes."
+    source: [AC-4]
+    acceptance:
+      - "GET /ZZunknownZZ -> 404 Problem Details"
+  - id: REQ-019
+    text: "GET /{code} answers 410 for expired links."
+    source: [AC-4]
+    acceptance:
+      - "link with expiresAt in the past (via controlled Clock or short expiry) -> GET /{code} -> 410 Problem Details"
+  - id: REQ-020
+    text: "GET /{code} answers 410 for disabled links."
+    source: [AC-4, AC-5]
+    acceptance:
+      - "DELETE /api/v1/links/{code} -> 204, then GET /{code} -> 410 Problem Details immediately (no wait)"
+  - id: REQ-021
+    text: "All errors are RFC 9457 Problem Details."
+    source: [AC-4]
+    acceptance:
+      - "every 400/401/403/404/409/410/429 response has Content-Type application/problem+json"
+      - "body contains status (matching HTTP status) and title"
+
+  # AC-5: owner API
+  - id: REQ-022
+    text: "GET /api/v1/links lists the caller's links as {links: [{code, url, expiresAt, disabled}]}."
+    source: [AC-5]
+    acceptance:
+      - "GET /api/v1/links -> 200, body.links is an array; each item has code, url, expiresAt, disabled"
+      - "list contains only links owned by the caller, never another owner's links"
+  - id: REQ-023
+    text: "GET /api/v1/links/{code} returns {code, url, expiresAt, disabled} for the caller's link."
+    source: [AC-5]
+    acceptance:
+      - "GET /api/v1/links/{code} -> 200 with code, url, expiresAt, disabled=false"
+      - "after DELETE, GET /api/v1/links/{code} -> 200 with disabled=true"
+  - id: REQ-024
+    text: "DELETE /api/v1/links/{code} disables the caller's link and answers 204."
+    source: [AC-5]
+    acceptance:
+      - "DELETE /api/v1/links/{code} -> 204, empty body"
+  - id: REQ-025
+    text: "Another owner's link answers 403 on the owner API."
+    source: [AC-5, AC-7]
+    acceptance:
+      - "GET /api/v1/links/{code} with another owner's key -> 403"
+      - "DELETE /api/v1/links/{code} with another owner's key -> 403; link still redirects (302)"
+      - "GET /api/v1/links/{code}/stats with another owner's key -> 403"
+  - id: REQ-026
+    text: "Unknown codes on the owner API answer 404 after authentication."
+    source: [AC-5]
+    acceptance:
+      - "GET, DELETE /api/v1/links/{unknown} and GET /api/v1/links/{unknown}/stats with valid key -> 404"
+      - "same requests without a key -> 401 (not 404)"
+  - id: REQ-027
+    text: "Missing or invalid API key answers 401 on the owner API."
+    source: [AC-5]
+    acceptance:
+      - "POST/GET /api/v1/links, GET/DELETE /api/v1/links/{code}, GET /api/v1/links/{code}/stats without X-Api-Key -> 401"
+      - "same with X-Api-Key 'wrong' -> 401"
+
+  # AC-6: click capture
+  - id: REQ-028
+    text: "Each redirect records a click asynchronously and never slows or fails the redirect."
+    source: [AC-6]
+    acceptance:
+      - "GET /{code} -> 302 and a click for that code becomes visible in stats"
+      - "when click persistence fails or the queue is full, GET /{code} still answers 302"
+  - id: REQ-029
+    text: "Clicks go through a bounded queue with batched writes; dropped clicks increment metric shortlink.clicks.dropped."
+    source: [AC-6]
+    acceptance:
+      - "GET /actuator/metrics/shortlink.clicks.dropped -> 200 (metric registered)"
+      - "unit: when the queue is full, enqueue does not block and the counter increments by the number of dropped clicks"
+      - "unit: the writer persists queued clicks in batches (multiple clicks per write)"
+  - id: REQ-030
+    text: "Stored per click: timestamp, referrer host only, user-agent class (browser/bot/other), and visitor hash = SHA-256(ip + daily salt)."
+    source: [AC-6]
+    acceptance:
+      - "Referer 'https://news.example.com/a?b=c' is stored/reported as host 'news.example.com'"
+      - "User-Agent of a common browser -> browser; a crawler (e.g. Googlebot) -> bot; anything else / missing -> other"
+      - "unit: visitor hash equals SHA-256(ip + salt-of-the-day); same ip same day -> same hash; different day salt -> different hash"
+  - id: REQ-031
+    text: "Raw IPs and URL query strings are never stored or logged."
+    source: [AC-6]
+    acceptance:
+      - "click table has no column containing a raw IP or a query string; stored referrer contains no '?'"
+      - "captured application logs during a redirect with Referer and query string contain neither the client IP nor the query string"
+
+  # AC-7: stats
+  - id: REQ-032
+    text: "GET /api/v1/links/{code}/stats (owner only) returns {code, totalClicks, clicksByDay: [{date, clicks}], topReferrers: [{host, clicks}], userAgents: {browser, bot, other}, uniqueVisitorsByDay: [{date, visitors}]}."
+    source: [AC-7]
+    acceptance:
+      - "GET /api/v1/links/{code}/stats -> 200, Content-Type application/json, all listed fields present"
+      - "after N redirects, totalClicks == N and userAgents.browser + bot + other == N"
+      - "uniqueVisitorsByDay counts distinct visitor hashes per day (2 clicks from same IP same day -> visitors 1)"
+  - id: REQ-033
+    text: "topReferrers contains at most the top 5 referrer hosts by clicks."
+    source: [AC-7]
+    acceptance:
+      - "clicks from 6+ distinct referrer hosts -> topReferrers has 5 entries, sorted by clicks descending"
+  - id: REQ-034
+    text: "Dates in stats are UTC in YYYY-MM-DD format."
+    source: [AC-7]
+    acceptance:
+      - "clicksByDay[].date and uniqueVisitorsByDay[].date match ^\\d{4}-\\d{2}-\\d{2}$ and equal the UTC date of the click"
+  - id: REQ-035
+    text: "Clicks appear in stats within 5 seconds."
+    source: [AC-7]
+    acceptance:
+      - "GET /{code} then poll GET /api/v1/links/{code}/stats -> totalClicks reflects the click within 5 s"
+
+  # AC-8: cache / resilience
+  - id: REQ-036
+    text: "Redirects are served from a cache with 30 s TTL and keep working for cached codes while the database is down."
+    source: [AC-8]
+    acceptance:
+      - "GET /{code} (warms cache); database made unavailable; GET /{code} within 30 s -> 302 with same Location"
+      - "unit: cache entry expires after 30 s (fixed/advanced Clock or ticker)"
+  - id: REQ-037
+    text: "Disabling a link evicts it from the local cache."
+    source: [AC-8, AC-5]
+    acceptance:
+      - "GET /{code} -> 302 (cached); DELETE /api/v1/links/{code} -> 204; GET /{code} -> 410 immediately"
+
+  # AC-9: rate limit
+  - id: REQ-038
+    text: "Link creation is rate limited per owner (default 60/minute); exceeding it answers 429 with Retry-After."
+    source: [AC-9]
+    acceptance:
+      - "61st POST /api/v1/links by one owner within a minute -> 429 Problem Details with header Retry-After (positive integer seconds)"
+      - "another owner is not affected: POST -> 201"
+  - id: REQ-039
+    text: "The rate limit is shared across instances through Postgres."
+    source: [AC-9]
+    acceptance:
+      - "two app instances on the same database: combined creations for one owner beyond the limit within a minute -> 429"
+
+  # AC-10: ops / security
+  - id: REQ-040
+    text: "Actuator liveness and readiness probes are exposed."
+    source: [AC-10]
+    acceptance:
+      - "GET /actuator/health/liveness -> 200 without API key, body.status UP"
+      - "GET /actuator/health/readiness -> 200 without API key, body.status UP"
+  - id: REQ-041
+    text: "API keys are stored only as SHA-256 hashes."
+    source: [AC-10]
+    acceptance:
+      - "api key table contains the SHA-256 hash of each key and no plaintext key value"
+  - id: REQ-042
+    text: "Bootstrap keys come from property shortlink.security.bootstrap-keys as owner:key pairs."
+    source: [AC-10]
+    acceptance:
+      - "with shortlink.security.bootstrap-keys=alice:k1,bob:k2, POST /api/v1/links with X-Api-Key k1 -> 201 owned by alice; k2 owned by bob (cross-access -> 403)"

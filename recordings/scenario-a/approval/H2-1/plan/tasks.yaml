@@ -1,0 +1,125 @@
+# Plan for URL-101 (spec/spec.yaml). Follows docs/design/DESIGN.md, api/openapi.yaml, ADRs 0001-0007 and CONVENTIONS.md.
+# The repo has no HOUSE-RULES.md and no platform catalog. Reuse comes from the pinned pom.xml (Caffeine, Bucket4j
+# PostgreSQL, Micrometer, Spring Security, Flyway). No new dependencies.
+# Contract tests (src/test/java/app/shortlink/contract/) did not exist at planning time. done_when lists them by REQ.
+# Every task leaves `mvn verify` green (ArchUnit, Error Prone, Spotless) and adds unit, *WebTest and *HttpTest tests in the common/ style.
+tasks:
+  - id: I1
+    title: API-key auth, link creation (basic url rules) and owner read/list/disable
+    reqs: [REQ-001, REQ-002, REQ-003, REQ-007, REQ-008, REQ-009, REQ-022, REQ-023, REQ-024, REQ-027, REQ-040, REQ-041, REQ-042]
+    deps: []
+    description: >
+      Migration V2__links_and_keys.sql: api_key, link and idempotency_key, as in DESIGN. Create idempotency_key now
+      so later tasks need no schema change. config: ShortlinkProperties record with all shortlink.* properties and
+      defaults in application.yml, DomainConfig, ApiKeyBootstrap (parses owner:key pairs and upserts SHA-256 hashes).
+      domain: Link, OwnerId, CreateLinkCommand/CreateLinkResult, Sha256, CodeGenerator (SecureRandom, 7x[A-Za-z0-9]),
+      UrlPolicy covering presence, absolute http/https, <=2048 chars, no userinfo and IDN.toASCII host normalization,
+      expiresAt parse with Instant.parse and > clock.instant(), LinkService create/list/get/disable,
+      ports LinkStore and ApiKeyStore, exceptions InvalidInputException, LinkNotFoundException and NotOwnerException.
+      persistence: JdbcLinkStore (INSERT ... ON CONFLICT DO NOTHING, generated-code retry up to 5) and JdbcApiKeyStore.
+      security: ApiKeyAuthenticationFilter, ProblemAuthenticationEntryPoint (401 problem+json), CurrentOwner,
+      and a SecurityConfig change: /api/v1/links/** authenticated, /actuator/health/** public, everything else denyAll.
+      Keep the readiness group without db.
+      api: LinkController for POST/GET list/GET one/DELETE, with request/response records. expiresAt is serialized as
+      JSON null when absent. The 201 response carries Location /api/v1/links/{code}.
+      common: ApiExceptionHandler maps 400/403/404 and DataAccessException -> 503 as Problem Details.
+      Tests: UrlPolicyTest, CodeGeneratorTest, LinkServiceTest (fixed Clock, fake ports),
+      ApiKeyAuthenticationFilter/LinkController *WebTest, LinkCreationHttpTest, OwnerApiHttpTest and an ApiKeyStorageHttpTest
+      that checks only the hash is stored.
+    done_when: >
+      Contract tests for REQ-001, REQ-002, REQ-003, REQ-007, REQ-008, REQ-009, REQ-022, REQ-023, REQ-024, REQ-027,
+      REQ-040, REQ-041 and REQ-042 pass. Existing Ping tests and ArchitectureTest still pass.
+    inputs: []
+
+  - id: I2
+    title: Public redirect with Caffeine cache, 404/410 and cache eviction on disable
+    reqs: [REQ-010, REQ-017, REQ-018, REQ-019, REQ-020, REQ-036, REQ-037]
+    deps: [I1]
+    description: >
+      domain: RedirectService, RedirectLookup port, LinkGoneException(reason: expired|disabled). Expiry is checked
+      against the Clock on every hit. persistence: CachedRedirectLookup with Caffeine expireAfterWrite
+      (shortlink.cache.redirect-ttl=30s), maximumSize from shortlink.cache.max-size and a ticker from the Clock.
+      Misses are not cached. It has evict(code). LinkService.disable calls RedirectLookup.evict after the update.
+      api: RedirectController GET /{code} returns 302, the stored normalized Location and Cache-Control
+      "private, no-store" set explicitly on the ResponseEntity. security: permitAll GET /{code} (single segment only).
+      common: 410 mapping with slugs link-expired and link-disabled. On a cache miss with the DB down, answer 503.
+      Tests: RedirectServiceTest (fixed/advanced Clock), CachedRedirectLookupTest (TTL expiry via the ticker, eviction),
+      RedirectControllerWebTest (checks the Cache-Control header is not overwritten by Security),
+      RedirectHttpTest (punycode Location, 404, 410 after DELETE or a seeded expired row) and a cache-survives-DB-outage
+      test (stub or failing DataSource path within 30 s).
+    done_when: >
+      Contract tests for REQ-010, REQ-017, REQ-018, REQ-019, REQ-020, REQ-036 and REQ-037 pass, along with all I1 contract tests.
+    inputs: []
+
+  - id: I3
+    title: Host blocklist, alias rules, duplicate alias and idempotency
+    reqs: [REQ-004, REQ-005, REQ-006, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016]
+    deps: [I2]
+    description: >
+      domain: extend UrlPolicy to refuse shortlink.public-host and shortlink.blocked-hosts plus their subdomains,
+      matching case-insensitively on label boundaries (notbit.ly is allowed). Add AliasPolicy
+      (^[A-Za-z0-9_-]{3,32}$; reserved words api/admin/actuator/health/static/assets matched case-insensitively -> 400).
+      Add AliasTakenException (409) and IdempotencyConflictException (409).
+      LinkService computes requestHash = SHA-256(normalizedUrl|alias|expiresAt) from the Idempotency-Key header
+      (<=255 chars), scoped per owner. The same hash returns 200 with the stored link. A different hash returns 409.
+      persistence: JdbcLinkStore inserts the link and the idempotency row in one transaction. An alias conflict throws
+      AliasTakenException. If a concurrent insert wins the idempotency PK, roll back and re-check.
+      The link PK keeps COLLATE "C", so aliases stay case-sensitive.
+      api: LinkController reads Idempotency-Key and returns 200 on replay.
+      Tests: UrlPolicyTest (host cases), AliasPolicyTest, LinkServiceTest (idempotency paths), AliasAndHostHttpTest
+      (with a @TestPropertySource public-host=sho.rt case) and IdempotencyHttpTest.
+    done_when: >
+      Contract tests for REQ-004, REQ-005, REQ-006, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015 and REQ-016 pass,
+      along with all I1 and I2 contract tests.
+    inputs: []
+
+  - id: I4
+    title: Async click capture, privacy-safe storage and owner stats endpoint
+    reqs: [REQ-025, REQ-026, REQ-028, REQ-029, REQ-030, REQ-031, REQ-032, REQ-033, REQ-034, REQ-035]
+    deps: [I3]
+    description: >
+      Migration V3__clicks.sql adds click (no IP and no query-string column) and visitor_salt.
+      domain: ClickCapture, ClickEvent, UserAgentClassifier/UserAgentClass (browser/bot/other), ReferrerHost
+      (lower-case host only, null if absent or unparseable), VisitorHasher (hex SHA-256(ip + saltHex)),
+      StatsService/LinkStats, and the ports ClickSink, DailySaltSource and ClickStatsQuery.
+      analytics: ClickQueue (bounded ArrayBlockingQueue, non-blocking offer, Micrometer counter shortlink.clicks.dropped),
+      ClickBatchWriter (SmartLifecycle virtual thread, poll flush-interval<=1s + drainTo batch-size, batchUpdate;
+      a failure adds the batch size to the counter and logs a WARN with the count only; drains once on stop),
+      JdbcClickRepository, JdbcClickStatsQuery (UTC date grouping ascending, distinct visitor_hash,
+      top 5 referrers by count desc then host asc) and PostgresDailySaltSource (today and tomorrow in memory,
+      scheduled refresh, INSERT ON CONFLICT DO NOTHING).
+      RedirectController calls ClickCapture after it resolves the link and swallows any exception.
+      api: GET /api/v1/links/{code}/stats returns 404 for unknown and 403 for another owner, after auth.
+      security: permitAll GET /actuator/metrics/** and /actuator/prometheus (ADR 0007).
+      Logs never contain the IP, Referer, query string or target url.
+      Tests: UserAgentClassifierTest, ReferrerHostTest, VisitorHasherTest, ClickCaptureTest, ClickQueueTest
+      (full queue does not block and the counter increments), ClickBatchWriterTest (batches),
+      JdbcClickStatsQuery-backed StatsHttpTest (polls <= 5 s), OwnershipHttpTest (403/404/401 incl. stats)
+      and a PrivacyHttpTest (schema columns, captured logs).
+    done_when: >
+      Contract tests for REQ-025, REQ-026, REQ-028, REQ-029, REQ-030, REQ-031, REQ-032, REQ-033, REQ-034 and REQ-035
+      pass, along with all I1 to I3 contract tests.
+    inputs: []
+
+  - id: I5
+    title: Shared Postgres rate limit on creation and Problem Details everywhere (full contract)
+    reqs: [REQ-021, REQ-038, REQ-039]
+    deps: [I4]
+    description: >
+      Migration V4__rate_limit.sql adds rate_limit_bucket (Bucket4j PostgreSQL schema, String key).
+      config: RateLimitConfig builds the PostgreSQLSelectForUpdateBasedProxyManager from the pinned bucket4j_jdk17-postgresql
+      (do not hand-roll a limiter); WebConfig registers the interceptor.
+      domain: CreationRateLimiter port and RateLimitedException(retryAfterSeconds).
+      persistence: PostgresCreationRateLimiter (capacity shortlink.rate-limit.creations-per-minute,
+      refillIntervally per minute, key = owner; fails closed with 503).
+      api: RateLimitInterceptor on POST /api/v1/links runs after auth and before body binding, so 400s and replays
+      count and 401s do not. It answers 429 with Retry-After = ceil(nanosToRefill/1e9), min 1.
+      common: audit ApiExceptionHandler and the entry point so every 400 (including malformed JSON), 401, 403, 404, 409,
+      410, 429 and 503 is application/problem+json with type urn:shortlink:problem:<slug>, title, and status equal to the HTTP status.
+      Finalize the README Configuration section with every shortlink.* property.
+      Tests: PostgresCreationRateLimiterTest/RateLimitHttpTest (61st -> 429, mixed 201/200/400 count, 401 does not,
+      other owner unaffected), a two-limiter-instances-on-one-DB test for REQ-039 and ProblemDetailsHttpTest.
+    done_when: >
+      Contract tests for REQ-021, REQ-038 and REQ-039 pass, and the full contract suite
+      (src/test/java/app/shortlink/contract/, REQ-001 to REQ-042) passes together with all unit, web, HTTP and ArchUnit tests.
+    inputs: []

@@ -1,0 +1,51 @@
+# Marshal SDLC graph v3 (v2 with node descriptions that say what each node does as built; same nodes, edges and limits). Graph files are immutable once a run used them. Six top-level stages; parallelism in three places:
+#   (1) documentation drafting (W1) runs alongside design, contract and implementation; it syncs before W2.
+#   (2) testing fans out to four verifiers (T1..T4) joined by J with ALL_SUCCEED.
+#   (3) contract authoring (T0) and decomposition (D2) run in parallel after design; they sync at human gate H2.
+# Loops are bounded rework edges (reworkOf), never graph cycles.
+# reqs: what a node's output depends on, for REQ-level re-planning (ADR-002): "*" = the whole spec;
+# CTX:* = org-context inputs (house rules, platform catalog, upstream main) whose change invalidates the node.
+name: sdlc.v3
+nodes:
+  - {id: R1, stage: REQUIREMENTS, kind: AGENT, role: analyst, deps: [], maxAttempts: 3,
+     description: "intake + normalize the ticket into spec.yaml with REQ IDs"}
+  - {id: R2, stage: REQUIREMENTS, kind: GATE, role: analyst, deps: [R1], maxAttempts: 2, reworkOf: R1, maxRework: 1,
+     description: "ambiguity gate: questions only where an answer would change an acceptance criterion; none -> skips H1"}
+  - {id: H1, stage: REQUIREMENTS, kind: HUMAN, deps: [R2],
+     description: "human answers clarifying questions (posted as a ticket comment); durable wait"}
+  - {id: R3, stage: REQUIREMENTS, kind: AGENT, role: analyst, deps: [H1], maxAttempts: 3,
+     description: "finalize spec with the dated Q/A log; REQ-level diff drives re-planning"}
+
+  - {id: D1, stage: ARCHITECTURE_DESIGN, kind: AGENT, role: architect, deps: [R3], maxAttempts: 3, reqs: ["*", "CTX:house-rules", "CTX:platform-catalog"],
+     description: "design + ADR drafts + OpenAPI delta + impact report"}
+  - {id: D2, stage: ARCHITECTURE_DESIGN, kind: AGENT, role: planner, deps: [D1], maxAttempts: 3, reqs: ["*", "CTX:house-rules", "CTX:platform-catalog"],
+     description: "decompose: task DAG proposal -> orchestrator validates -> splices into IMPL"}
+
+  - {id: T0, stage: TESTING, kind: AGENT, role: test-author, deps: [D1], maxAttempts: 3, reqs: ["*", "CTX:house-rules", "CTX:platform-catalog"],
+     description: "black-box HTTP contract from REQs + OpenAPI; self-check on the base (must fail for new behaviour, must pass for a characterization contract) + lint; freeze"}
+  - {id: H2, stage: ARCHITECTURE_DESIGN, kind: HUMAN, deps: [T0, D2], reworkOf: D1, maxRework: 2,
+     description: "human approves spec + contract + task DAG together (signed, digest-bound)"}
+
+  - {id: IMPL, stage: IMPLEMENTATION, kind: SYSTEM, deps: [H2],
+     description: "splice point: replaced by the approved task DAG"}
+
+  - {id: T1, stage: TESTING, kind: GATE, deps: [IMPL], reworkOf: IMPL, maxRework: 3, reqs: ["CTX:upstream"],
+     description: "acceptance + integration; holdout in a fresh sandbox; executed-manifest check"}
+  - {id: T2, stage: TESTING, kind: GATE, deps: [IMPL], reworkOf: IMPL, maxRework: 3, reqs: ["CTX:upstream"],
+     description: "security and change control on the diff: hidden characters, secret-shaped strings, build/test config changes (approval), outbound network or sensitive logging, ticket constraints, reverted external changes, migration rules, API policy"}
+  - {id: T3, stage: TESTING, kind: AGENT, role: reviewer, deps: [IMPL], maxAttempts: 2, reqs: ["CTX:upstream"],
+     description: "review: spec + diff, different model tier; a finding blocks only if high impact with a failing reproducing test, within the review budget"}
+  - {id: T4, stage: TESTING, kind: GATE, deps: [IMPL], reworkOf: IMPL, maxRework: 3, reqs: ["CTX:upstream"],
+     description: "quality: full verify (Error Prone, ArchUnit, Spotless, coverage) and mutation score (PIT), per the ticket's rule"}
+  - {id: J, stage: TESTING, kind: JOIN, deps: [T1, T2, T3, T4], reworkOf: IMPL, maxRework: 3, reqs: ["CTX:upstream"],
+     description: "join: all must pass; proven high-impact findings send IMPL back (first 2 review rounds); later ones become follow-up tickets in the change record"}
+
+  - {id: W1, stage: DOCUMENTATION, kind: AGENT, role: writer, deps: [R3], maxAttempts: 2, reqs: ["*", "CTX:house-rules", "CTX:platform-catalog"],
+     description: "draft docs from spec + OpenAPI"}
+  - {id: W2, stage: DOCUMENTATION, kind: AGENT, role: writer, deps: [W1, J], maxAttempts: 2, reqs: ["CTX:upstream"],
+     description: "finalize docs from the merged code; examples checked by reading the code"}
+
+  - {id: RR, stage: RELEASE_READINESS, kind: GATE, deps: [W2], maxAttempts: 1, reqs: ["CTX:upstream"],
+     description: "definition of done, destructive-SQL check, change record, design archived, SLO/error-budget gate, freeze calendar"}
+  - {id: H3, stage: RELEASE_READINESS, kind: HUMAN, deps: [RR], reworkOf: IMPL, maxRework: 1,
+     description: "final human sign-off"}

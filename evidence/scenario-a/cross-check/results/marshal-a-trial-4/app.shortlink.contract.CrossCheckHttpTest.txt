@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: app.shortlink.contract.CrossCheckHttpTest
+-------------------------------------------------------------------------------
+Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.323 s -- in app.shortlink.contract.CrossCheckHttpTest

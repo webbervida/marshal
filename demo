@@ -1,0 +1,184 @@
+#!/bin/sh
+# Marshal demo launcher. Looks at this machine, picks a way to run the demo that will work here, says what it
+# found and what it chose, and falls back step by step:
+#   1. a Java 21+ already installed (even if an older java comes first on PATH)
+#   2. a portable Java 21 downloaded into .marshal-jdk/ (asks first; no admin rights; checksum verified)
+#   3. Docker, if it is installed and running
+#   4. nothing runs: the browser-only ways in (Codespaces, the published reports)
+# usage: ./demo            interactive replay: you approve or reject at each human gate
+#        ./demo ci         the same replay, auto-approved (smoke test)
+#        ./demo chaos      eight injected faults against the real orchestrator
+#        ./demo doctor     only report what was found
+#        add --yes to accept the portable Java download without asking, --docker to use Docker
+set -u
+cd "$(dirname "$0")" || exit 1
+mode=${1:-demo}; [ $# -gt 0 ] && shift
+yes=0; force_docker=0; for a in "$@"; do [ "$a" = --yes ] && yes=1; [ "$a" = --docker ] && force_docker=1; done
+REPO=https://github.com/webbervida/marshal
+PAGES=https://webbervida.github.io/marshal
+
+say()  { printf '%s\n' "$*"; }
+step() { printf '\n== %s\n' "$*"; }
+major() { "$1" -version 2>&1 | sed -n 's/.* version "\([0-9][0-9]*\).*/\1/p' | head -1; }
+
+case "$mode" in demo|ci|chaos|doctor) ;; *) say "usage: ./demo [demo|ci|chaos|doctor] [--yes]"; exit 2 ;; esac
+
+# ---- 0. Where are we? ----
+os=$(uname -s 2>/dev/null); arch=$(uname -m 2>/dev/null)
+case "$os" in
+  Linux) aos=linux
+    # Alpine and other musl systems need the musl build of Java
+    if [ -f /etc/alpine-release ] || ldd --version 2>&1 | grep -qi musl; then aos=alpine-linux; fi ;;
+  Darwin) aos=mac ;;
+  MINGW*|MSYS*|CYGWIN*)
+    say "This looks like Git Bash or similar on Windows: handing over to the Windows launcher."
+    exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./demo.ps1 "$mode" "$@" ;;
+  *) aos=unknown ;;
+esac
+case "$arch" in x86_64|amd64) aarch=x64 ;; arm64|aarch64) aarch=aarch64 ;; *) aarch=unknown ;; esac
+
+step "Looking at this machine"
+say "  system:      $os $arch"
+[ -f dist/marshal.jar ] || { say "  dist/marshal.jar is missing: this folder is not a complete copy of the repository ($REPO)."; exit 1; }
+
+# ---- 1. Java 21+ ----
+java=""; seen=""
+for j in ./.marshal-jdk/*/bin/java ./.marshal-jdk/*/Contents/Home/bin/java "${JAVA_HOME:+$JAVA_HOME/bin/java}" \
+         "$(command -v java 2>/dev/null)" /usr/lib/jvm/*/bin/java /usr/java/*/bin/java \
+         /Library/Java/JavaVirtualMachines/*/Contents/Home/bin/java /opt/homebrew/opt/openjdk*/bin/java \
+         /usr/local/opt/openjdk*/bin/java "$HOME"/.sdkman/candidates/java/*/bin/java; do
+  [ -n "$j" ] && [ -x "$j" ] || continue
+  v=$(major "$j"); [ -n "$v" ] || continue
+  seen="$seen $j(Java $v)"
+  if [ "$v" -ge 21 ] 2>/dev/null; then java=$j; break; fi
+done
+if [ -n "$java" ]; then say "  java:        $java (Java $(major "$java")): OK"
+elif [ -n "$seen" ]; then say "  java:        only older versions found:$seen; Marshal needs 21 or newer"
+else say "  java:        not found"; fi
+
+# ---- 2. ssh-keygen (the demo signs approvals with it) ----
+# Signing needs OpenSSH 8.1 or newer (ssh-keygen -Y); older versions reject -Y as an unknown option.
+if ! command -v ssh-keygen >/dev/null 2>&1; then sshk=0; say "  ssh-keygen:  not found (OpenSSH; the demo signs each approval with it)"
+elif ssh-keygen -Y 2>&1 | grep -qi "illegal option\|unknown option\|invalid option"; then
+  sshk=0; say "  ssh-keygen:  $(command -v ssh-keygen) is older than OpenSSH 8.1 and cannot sign (-Y)"
+else sshk=1; say "  ssh-keygen:  $(command -v ssh-keygen): OK"; fi
+
+# ---- 3. Docker ----
+docker_ok=0
+if command -v docker >/dev/null 2>&1; then
+  if docker info >/dev/null 2>&1; then docker_ok=1; say "  docker:      installed and running"
+  else say "  docker:      installed but not running (or no permission to use it)"; fi
+else say "  docker:      not installed"; fi
+
+# ---- 4. Downloader ----
+if command -v curl >/dev/null 2>&1; then dl=curl; elif command -v wget >/dev/null 2>&1; then dl=wget; else dl=""; fi
+say "  downloader:  ${dl:-none (no curl or wget)}"
+
+[ "$mode" = doctor ] && { say; say "Doctor only: nothing was run."; exit 0; }
+
+fetch() { # url out
+  if [ "$dl" = curl ]; then curl -fsSL --retry 2 -o "$2" "$1"; else wget -q -O "$2" "$1"; fi
+}
+sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+
+portable_java() {
+  [ "$aos" != unknown ] && [ "$aarch" != unknown ] || { say "  No portable Java for $os $arch."; return 1; }
+  [ -n "$dl" ] || { say "  No curl or wget to download with."; return 1; }
+  command -v tar >/dev/null 2>&1 || { say "  No tar to unpack with."; return 1; }
+  if [ "$yes" != 1 ]; then
+    if [ -t 0 ]; then
+      printf '  Download a portable Java 21 (about 50 MB, Eclipse Temurin) into %s/.marshal-jdk? Nothing is installed system-wide. [Y/n] ' "$PWD"
+      read -r ok; case "$ok" in n|N|no|NO) return 1 ;; esac
+    else say "  Not asking without a terminal; re-run with --yes to allow the portable Java download."; return 1; fi
+  fi
+  api="https://api.adoptium.net/v3/assets/latest/21/hotspot?os=$aos&architecture=$aarch&image_type=jre&vendor=eclipse"
+  tmp=$(mktemp -d 2>/dev/null || echo ./.marshal-jdk-tmp); mkdir -p "$tmp"
+  fetch "$api" "$tmp/assets.json" || { say "  Could not reach api.adoptium.net (offline, or a proxy blocks it)."; return 1; }
+  link=$(grep -o '"link": *"[^"]*\.tar\.gz"' "$tmp/assets.json" | head -1 | sed 's/.*"\(http[^"]*\)"/\1/')
+  [ -n "$link" ] || { say "  The download service did not list a Java 21 for $aos/$aarch."; return 1; }
+  say "  downloading $link"
+  fetch "$link" "$tmp/jre.tar.gz" && fetch "$link.sha256.txt" "$tmp/jre.sha256" || { say "  Download failed."; return 1; }
+  want=$(cut -d' ' -f1 < "$tmp/jre.sha256"); got=$(sha256 "$tmp/jre.tar.gz")
+  [ -n "$want" ] && [ "$want" = "$got" ] || { say "  Checksum mismatch: refusing to use the download."; return 1; }
+  say "  checksum verified ($got)"
+  rm -rf ./.marshal-jdk && mkdir -p ./.marshal-jdk && tar -xzf "$tmp/jre.tar.gz" -C ./.marshal-jdk || { say "  Unpacking failed."; return 1; }
+  rm -rf "$tmp"
+  for j in ./.marshal-jdk/*/bin/java ./.marshal-jdk/*/Contents/Home/bin/java; do
+    if [ -x "$j" ] && [ -n "$(major "$j")" ]; then java=$j; return 0; fi
+  done
+  rm -rf ./.marshal-jdk
+  say "  Unpacked, but the downloaded Java does not run on this system."; return 1
+}
+
+case "$mode" in
+  demo)  args="demo --recording recordings/scenario-a" ;;
+  ci)    args="demo --recording recordings/scenario-a --yes --speed 1000" ;;
+  chaos) args="chaos" ;;
+esac
+needs_ssh=1; [ "$mode" = chaos ] && needs_ssh=0
+
+ways_in() {
+  say "Everything the demo shows is also readable without running anything:"
+  say "  - The recorded runs, as web pages: $PAGES/evidence/ (timeline, every attempt, approval and gate, metrics, raw log)"
+  say "  - The repository's README, which starts with a one-picture overview: $REPO"
+  say "  - Or run it in the cloud with nothing installed: on $REPO, Code > Codespaces > Create codespace, then ./demo"
+}
+browser_only() {
+  say
+  say "Nothing on this machine can run the demo, and that is fine."
+  ways_in
+  exit 1
+}
+run_java() { # never leave the reader at a stack trace
+  # shellcheck disable=SC2086
+  "$java" -jar dist/marshal.jar $args
+  rc=$?
+  [ "$rc" = 0 ] && exit 0
+  [ "$rc" = 130 ] && exit 130   # Ctrl+C
+  say
+  say "== The demo stopped with an error on this machine (exit $rc). The project itself is not affected."
+  say "What this launcher found is printed at the top; the lines just above are the error."
+  [ "$docker_ok" = 1 ] && say "Docker is running here, so this may work instead: ./demo $mode --docker"
+  ways_in
+  exit "$rc"
+}
+
+run_docker() {
+  step "Running in Docker (the image brings Java 21, ssh-keygen and make; first pull is about 1 GB)"
+  t=-i; [ -t 0 ] && [ -t 1 ] && t=-it
+  # shellcheck disable=SC2086
+  docker run --rm $t -v "$PWD":/workspaces/marshal -w /workspaces/marshal mcr.microsoft.com/devcontainers/java:21 \
+    java -jar dist/marshal.jar $args
+  rc=$?
+  [ "$rc" = 0 ] || [ "$rc" = 130 ] && exit "$rc"
+  say
+  say "== The demo did not run in Docker either (exit $rc; the lines above say why). The project itself is not affected."
+  ways_in
+  exit "$rc"
+}
+
+# ---- Choose ----
+if [ "$force_docker" = 1 ]; then [ "$docker_ok" = 1 ] && run_docker; say "Docker is not available here."; browser_only; fi
+if [ "$needs_ssh" = 1 ] && [ "$sshk" = 0 ]; then
+  # Java alone cannot run this mode here, so do not download it for nothing.
+  [ "$docker_ok" = 1 ] && run_docker
+  say
+  say "This mode signs each approval with ssh-keygen (OpenSSH 8.1 or newer), which this machine lacks."
+  say "Install OpenSSH (Debian/Ubuntu: sudo apt install openssh-client; Fedora: sudo dnf install openssh-clients;"
+  say "Alpine: apk add openssh-keygen), or run './demo chaos', which needs only Java and downloads it if needed."
+  say
+  ways_in
+  exit 1
+fi
+if [ -z "$java" ]; then
+  step "No Java 21 here: trying a portable one"
+  portable_java || java=""
+  [ -n "$java" ] && say "  java:        $java (Java $(major "$java")): OK"
+fi
+if [ -n "$java" ] && { [ "$needs_ssh" = 0 ] || [ "$sshk" = 1 ]; }; then
+  step "Running with $java"
+  [ "$mode" = demo ] && say "At each human gate: a to approve, r <reason> to reject, q to quit."
+  run_java
+fi
+[ "$docker_ok" = 1 ] && run_docker
+browser_only

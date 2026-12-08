@@ -1,0 +1,5 @@
+{
+  "name": "Marshal demo (Java 21, ssh-keygen, make)",
+  "image": "mcr.microsoft.com/devcontainers/java:21",
+  "postAttachCommand": "echo 'Ready. Try: ./demo   (you sign each human gate)   or   ./demo chaos'"
+}

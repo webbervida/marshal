@@ -1,0 +1,30 @@
+# Service level objectives for the URL shortener (internal targets, not customer SLAs).
+# The k6 thresholds and the alert rules are derived from this file.
+service: shortlink
+window: 30d
+objectives:
+  - id: redirect-availability
+    sli: non-5xx ratio of GET /{code}
+    target: 0.9995
+    metric: http_server_requests_seconds_count{uri="/{code}"}
+  - id: redirect-latency
+    sli: p99 latency of cached GET /{code}
+    target_ms: 50          # dev box, stated; uncached target 200 ms
+    metric: http_server_requests_seconds_bucket{uri="/{code}"}
+  - id: create-availability
+    sli: non-5xx ratio of POST /api/v1/links
+    target: 0.999
+    metric: http_server_requests_seconds_count{uri="/api/v1/links",method="POST"}
+  - id: click-capture
+    sli: recorded clicks / redirects
+    target: 0.999
+    metric: shortlink_clicks_dropped_total vs redirects
+  - id: analytics-freshness
+    sli: stats lag at p95
+    target_s: 60
+  - id: link-durability
+    sli: created links lost
+    target: 0          # expressed as RPO/RTO in the scaling notes (backups stated, not built)
+error_budget_policy: >
+  When an objective's 30-day error budget is exhausted, only changes of type Bug may be released until
+  the budget recovers. The release-readiness gate reads the current budget status file.

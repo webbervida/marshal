@@ -1,0 +1,21 @@
+questions:
+  - id: Q1
+    question: "Which status do invalid create requests answer when the ticket names none: bad alias format/length, reserved alias, malformed expiresAt, missing url? (AC-2 says 400 only for refused hosts; AC-3 says 409 only for duplicates.)"
+    recommended_default: "400 Problem Details for all of them; 409 only for duplicate alias and Idempotency-Key reuse with a different body."
+    consequence_of_default: "Tests for REQ-013, REQ-015 and malformed input expect 400. A reserved alias is treated as invalid input, not as a conflict."
+  - id: Q2
+    question: "Is a create request with expiresAt in the past (or now) rejected?"
+    recommended_default: "Yes: 400 Problem Details when expiresAt <= now (from the injected Clock)."
+    consequence_of_default: "A test needing an expired link (REQ-019) must create it with a short future expiresAt and advance the Clock, or seed it directly. It cannot POST a past instant."
+  - id: Q3
+    question: "What do responses show for url and a missing expiresAt: the normalized url (punycode host) or the url as submitted, and expiresAt null or left out?"
+    recommended_default: "url is the normalized url (punycode host) everywhere it appears (create, read, list, Location). expiresAt is present as JSON null when not set."
+    consequence_of_default: "Tests compare body.url and Location with the punycode form, and assert that the expiresAt key exists with value null."
+  - id: Q4
+    question: "How are the clicksByDay / uniqueVisitorsByDay arrays ordered, do they include days with zero clicks, and does topReferrers count clicks without a Referer?"
+    recommended_default: "Ascending by date, only days with at least one click (empty arrays for a link with no clicks). Clicks without a Referer are left out of topReferrers but count in totalClicks."
+    consequence_of_default: "Stats tests assert exact array contents and order on that basis. Stats for a new link are {totalClicks: 0, clicksByDay: [], topReferrers: [], userAgents: {browser: 0, bot: 0, other: 0}, uniqueVisitorsByDay: []}."
+  - id: Q5
+    question: "Which POST /api/v1/links requests count toward the 60/minute per-owner limit: every authenticated attempt, or only successful creations (excluding idempotent replays and 4xx)?"
+    recommended_default: "Every authenticated POST /api/v1/links counts, including replays and rejected bodies. Retry-After is a whole number of seconds >= 1 until the window resets."
+    consequence_of_default: "The REQ-038 test sends 61 POSTs and expects 429 on the 61st no matter what happened to the earlier ones. Unauthenticated requests (401) do not count."

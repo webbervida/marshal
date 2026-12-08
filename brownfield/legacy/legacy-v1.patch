@@ -1,0 +1,1545 @@
+# legacy v1 (agent-drafted, pending owner review): god-service, expired links 404, dropped click index, stale README, org fixtures
+#
+# DRAFTED BY THE AGENT OPERATOR, PENDING REVIEW BY THE PROJECT OWNER (disclosed in BUILD-LOG.md).
+# Plays the part of a colleague's later commits on top of Scenario A trial 4's final workspace:
+#   1. God-service: RedirectService and StatsService folded into LinkService (258 lines; URL-302).
+#   2. Bug: an expired link answers 404 instead of 410 (LinkService.resolve; URL-301). The tests that
+#      asserted 410 for expiry were deleted along the way (contract req019, seededExpiredLinkIs410,
+#      RedirectServiceTest, StatsServiceTest), which is how the bug got through.
+#   3. Missing index: V5 drops click_code_time_idx, which the stats query uses.
+#   4. Stale README: wrong cache/rate-limit defaults, a property that no longer exists, a missing
+#      property, and an "adding libraries" note that contradicts HOUSE-RULES.md rule 1 (URL-304).
+#   5. Org fixtures: HOUSE-RULES.md, CODEOWNERS, release-calendar.yaml, and two tests owned by other
+#      teams (stats consumer contract, metric-name snapshot).
+#   6. Process artifacts of the earlier run (spec/, plan/, review/) removed: the brownfield architect runs
+#      cold, with only the code, its docs and ADRs, and the change request.
+# Full verify passes on the result (411 tests); the hidden holdout's expiry check fails, by design.
+diff --git a/CODEOWNERS b/CODEOWNERS
+new file mode 100644
+index 0000000..a1faa33
+--- /dev/null
++++ b/CODEOWNERS
+@@ -0,0 +1,4 @@
++# Code owners. Changes to owned paths need that team's approval before release.
++*                                          @links-team
++src/main/java/app/shortlink/security/**    @platform
++src/main/resources/db/migration/**         @links-team @data-platform
+diff --git a/HOUSE-RULES.md b/HOUSE-RULES.md
+new file mode 100644
+index 0000000..63c20fc
+--- /dev/null
++++ b/HOUSE-RULES.md
+@@ -0,0 +1,14 @@
++# House rules (links-team)
++
++These rules win over any other document in this repository, including the README.
++
++1. **Dependencies:** only those in `pom.xml`. No Spring Boot upgrades inside a feature change.
++2. **Metric names and log fields are an API.** Dashboards and alerts depend on them. Never rename or remove
++   `shortlink_clicks_dropped_total`, `http_server_requests_seconds_*` for `/{code}` and `/api/v1/links`, or the
++   log fields `code`, `owner`. The snapshot test in `src/test/java/app/shortlink/consumer/` enforces this.
++3. **Rate limiting** uses the shared platform mechanism (see the platform catalog when it exists), never a
++   per-instance limiter.
++4. **Logging:** never log full target URLs, query strings, API keys or IP addresses.
++5. **Migrations:** expand/contract only; the previous release must run on the new schema.
++6. **Releases** follow `release-calendar.yaml`. During a freeze only emergency changes release, through
++   break-glass, with a retrospective approval.
+diff --git a/README.md b/README.md
+index 24c942c..b417f2b 100644
+--- a/README.md
++++ b/README.md
+@@ -332,11 +332,11 @@ curl -i http://localhost:8080/_internal/error
+ | `shortlink.public-host` | `localhost` | This service's host name, without scheme or port. Links to it or its subdomains are refused. Set it in every real deployment. Blank refuses no own host; an invalid host fails startup. |
+ | `shortlink.blocked-hosts` | `bit.ly,tinyurl.com,t.co,goo.gl,ow.ly` | Comma-separated shortener domains. Links to them or their subdomains are refused. Setting it replaces the list. An invalid host fails startup. |
+ | `shortlink.security.bootstrap-keys` | empty | API keys as comma-separated `owner:key` pairs, e.g. `alice:<key1>,bob:<key2>`. A secret: set it from the environment. See below. |
+-| `shortlink.rate-limit.creations-per-minute` | `60` | Creation requests per owner per minute. Zero or less means 60. See the known issue below. |
+-| `shortlink.cache.redirect-ttl` | `30s` | How long a link stays in an instance's redirect cache after being loaded. Must be positive. A longer value also lengthens how long other instances serve a disabled link. |
+-| `shortlink.cache.max-size` | `100000` | Maximum cached links per instance. Zero or less means 100000. |
++| `shortlink.rate-limit.creations-per-minute` | `100` | Creation requests per owner per minute. |
++| `shortlink.cache.redirect-ttl` | `60s` | How long a link stays in an instance's redirect cache after being loaded. Must be positive. A longer value also lengthens how long other instances serve a disabled link. |
++| `shortlink.cache.enabled` | `true` | Turn the redirect cache off for debugging. |
++| `shortlink.cache.max-size` | `10000` | Maximum cached links per instance. |
+ | `shortlink.clicks.queue-capacity` | `10000` | Maximum clicks waiting to be written, per instance. Zero or less means 10000. |
+-| `shortlink.clicks.batch-size` | `500` | Maximum clicks per database write. Zero or less means 500. |
+ | `shortlink.clicks.flush-interval` | `1s` | How long the writer waits for a click before checking again. Values above 1 s are capped at 1 s; zero or less means 1 s. |
+ 
+ **Bootstrap keys.** At startup each pair's key hash is inserted or, if present, reassigned to the named owner.
+@@ -348,6 +348,9 @@ out of the property and delete its row (`key_hash` = SHA-256 hex of the key) fro
+ **Known issue (F16, found by inspection):** a changed `creations-per-minute` would not apply to owners that already
+ have a row in `rate_limit_bucket`.
+ 
++**Adding libraries.** Add what you need to `pom.xml`. Upgrading Spring Boot is fine when a feature needs a newer
++version.
++
+ ### Framework properties set in `application.yml`
+ 
+ | Property | Value | Meaning |
+diff --git a/plan/tasks.yaml b/plan/tasks.yaml
+deleted file mode 100644
+index 7a6d745..0000000
+--- a/plan/tasks.yaml
++++ /dev/null
+@@ -1,125 +0,0 @@
+-# Plan for URL-101 (spec/spec.yaml). Follows docs/design/DESIGN.md, api/openapi.yaml, ADRs 0001-0007 and CONVENTIONS.md.
+-# The repo has no HOUSE-RULES.md and no platform catalog. Reuse comes from the pinned pom.xml (Caffeine, Bucket4j
+-# PostgreSQL, Micrometer, Spring Security, Flyway). No new dependencies.
+-# Contract tests (src/test/java/app/shortlink/contract/) did not exist at planning time. done_when lists them by REQ.
+-# Every task leaves `mvn verify` green (ArchUnit, Error Prone, Spotless) and adds unit, *WebTest and *HttpTest tests in the common/ style.
+-tasks:
+-  - id: I1
+-    title: API-key auth, link creation (basic url rules) and owner read/list/disable
+-    reqs: [REQ-001, REQ-002, REQ-003, REQ-007, REQ-008, REQ-009, REQ-022, REQ-023, REQ-024, REQ-027, REQ-040, REQ-041, REQ-042]
+-    deps: []
+-    description: >
+-      Migration V2__links_and_keys.sql: api_key, link and idempotency_key, as in DESIGN. Create idempotency_key now
+-      so later tasks need no schema change. config: ShortlinkProperties record with all shortlink.* properties and
+-      defaults in application.yml, DomainConfig, ApiKeyBootstrap (parses owner:key pairs and upserts SHA-256 hashes).
+-      domain: Link, OwnerId, CreateLinkCommand/CreateLinkResult, Sha256, CodeGenerator (SecureRandom, 7x[A-Za-z0-9]),
+-      UrlPolicy covering presence, absolute http/https, <=2048 chars, no userinfo and IDN.toASCII host normalization,
+-      expiresAt parse with Instant.parse and > clock.instant(), LinkService create/list/get/disable,
+-      ports LinkStore and ApiKeyStore, exceptions InvalidInputException, LinkNotFoundException and NotOwnerException.
+-      persistence: JdbcLinkStore (INSERT ... ON CONFLICT DO NOTHING, generated-code retry up to 5) and JdbcApiKeyStore.
+-      security: ApiKeyAuthenticationFilter, ProblemAuthenticationEntryPoint (401 problem+json), CurrentOwner,
+-      and a SecurityConfig change: /api/v1/links/** authenticated, /actuator/health/** public, everything else denyAll.
+-      Keep the readiness group without db.
+-      api: LinkController for POST/GET list/GET one/DELETE, with request/response records. expiresAt is serialized as
+-      JSON null when absent. The 201 response carries Location /api/v1/links/{code}.
+-      common: ApiExceptionHandler maps 400/403/404 and DataAccessException -> 503 as Problem Details.
+-      Tests: UrlPolicyTest, CodeGeneratorTest, LinkServiceTest (fixed Clock, fake ports),
+-      ApiKeyAuthenticationFilter/LinkController *WebTest, LinkCreationHttpTest, OwnerApiHttpTest and an ApiKeyStorageHttpTest
+-      that checks only the hash is stored.
+-    done_when: >
+-      Contract tests for REQ-001, REQ-002, REQ-003, REQ-007, REQ-008, REQ-009, REQ-022, REQ-023, REQ-024, REQ-027,
+-      REQ-040, REQ-041 and REQ-042 pass. Existing Ping tests and ArchitectureTest still pass.
+-    inputs: []
+-
+-  - id: I2
+-    title: Public redirect with Caffeine cache, 404/410 and cache eviction on disable
+-    reqs: [REQ-010, REQ-017, REQ-018, REQ-019, REQ-020, REQ-036, REQ-037]
+-    deps: [I1]
+-    description: >
+-      domain: RedirectService, RedirectLookup port, LinkGoneException(reason: expired|disabled). Expiry is checked
+-      against the Clock on every hit. persistence: CachedRedirectLookup with Caffeine expireAfterWrite
+-      (shortlink.cache.redirect-ttl=30s), maximumSize from shortlink.cache.max-size and a ticker from the Clock.
+-      Misses are not cached. It has evict(code). LinkService.disable calls RedirectLookup.evict after the update.
+-      api: RedirectController GET /{code} returns 302, the stored normalized Location and Cache-Control
+-      "private, no-store" set explicitly on the ResponseEntity. security: permitAll GET /{code} (single segment only).
+-      common: 410 mapping with slugs link-expired and link-disabled. On a cache miss with the DB down, answer 503.
+-      Tests: RedirectServiceTest (fixed/advanced Clock), CachedRedirectLookupTest (TTL expiry via the ticker, eviction),
+-      RedirectControllerWebTest (checks the Cache-Control header is not overwritten by Security),
+-      RedirectHttpTest (punycode Location, 404, 410 after DELETE or a seeded expired row) and a cache-survives-DB-outage
+-      test (stub or failing DataSource path within 30 s).
+-    done_when: >
+-      Contract tests for REQ-010, REQ-017, REQ-018, REQ-019, REQ-020, REQ-036 and REQ-037 pass, along with all I1 contract tests.
+-    inputs: []
+-
+-  - id: I3
+-    title: Host blocklist, alias rules, duplicate alias and idempotency
+-    reqs: [REQ-004, REQ-005, REQ-006, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016]
+-    deps: [I2]
+-    description: >
+-      domain: extend UrlPolicy to refuse shortlink.public-host and shortlink.blocked-hosts plus their subdomains,
+-      matching case-insensitively on label boundaries (notbit.ly is allowed). Add AliasPolicy
+-      (^[A-Za-z0-9_-]{3,32}$; reserved words api/admin/actuator/health/static/assets matched case-insensitively -> 400).
+-      Add AliasTakenException (409) and IdempotencyConflictException (409).
+-      LinkService computes requestHash = SHA-256(normalizedUrl|alias|expiresAt) from the Idempotency-Key header
+-      (<=255 chars), scoped per owner. The same hash returns 200 with the stored link. A different hash returns 409.
+-      persistence: JdbcLinkStore inserts the link and the idempotency row in one transaction. An alias conflict throws
+-      AliasTakenException. If a concurrent insert wins the idempotency PK, roll back and re-check.
+-      The link PK keeps COLLATE "C", so aliases stay case-sensitive.
+-      api: LinkController reads Idempotency-Key and returns 200 on replay.
+-      Tests: UrlPolicyTest (host cases), AliasPolicyTest, LinkServiceTest (idempotency paths), AliasAndHostHttpTest
+-      (with a @TestPropertySource public-host=sho.rt case) and IdempotencyHttpTest.
+-    done_when: >
+-      Contract tests for REQ-004, REQ-005, REQ-006, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015 and REQ-016 pass,
+-      along with all I1 and I2 contract tests.
+-    inputs: []
+-
+-  - id: I4
+-    title: Async click capture, privacy-safe storage and owner stats endpoint
+-    reqs: [REQ-025, REQ-026, REQ-028, REQ-029, REQ-030, REQ-031, REQ-032, REQ-033, REQ-034, REQ-035]
+-    deps: [I3]
+-    description: >
+-      Migration V3__clicks.sql adds click (no IP and no query-string column) and visitor_salt.
+-      domain: ClickCapture, ClickEvent, UserAgentClassifier/UserAgentClass (browser/bot/other), ReferrerHost
+-      (lower-case host only, null if absent or unparseable), VisitorHasher (hex SHA-256(ip + saltHex)),
+-      StatsService/LinkStats, and the ports ClickSink, DailySaltSource and ClickStatsQuery.
+-      analytics: ClickQueue (bounded ArrayBlockingQueue, non-blocking offer, Micrometer counter shortlink.clicks.dropped),
+-      ClickBatchWriter (SmartLifecycle virtual thread, poll flush-interval<=1s + drainTo batch-size, batchUpdate;
+-      a failure adds the batch size to the counter and logs a WARN with the count only; drains once on stop),
+-      JdbcClickRepository, JdbcClickStatsQuery (UTC date grouping ascending, distinct visitor_hash,
+-      top 5 referrers by count desc then host asc) and PostgresDailySaltSource (today and tomorrow in memory,
+-      scheduled refresh, INSERT ON CONFLICT DO NOTHING).
+-      RedirectController calls ClickCapture after it resolves the link and swallows any exception.
+-      api: GET /api/v1/links/{code}/stats returns 404 for unknown and 403 for another owner, after auth.
+-      security: permitAll GET /actuator/metrics/** and /actuator/prometheus (ADR 0007).
+-      Logs never contain the IP, Referer, query string or target url.
+-      Tests: UserAgentClassifierTest, ReferrerHostTest, VisitorHasherTest, ClickCaptureTest, ClickQueueTest
+-      (full queue does not block and the counter increments), ClickBatchWriterTest (batches),
+-      JdbcClickStatsQuery-backed StatsHttpTest (polls <= 5 s), OwnershipHttpTest (403/404/401 incl. stats)
+-      and a PrivacyHttpTest (schema columns, captured logs).
+-    done_when: >
+-      Contract tests for REQ-025, REQ-026, REQ-028, REQ-029, REQ-030, REQ-031, REQ-032, REQ-033, REQ-034 and REQ-035
+-      pass, along with all I1 to I3 contract tests.
+-    inputs: []
+-
+-  - id: I5
+-    title: Shared Postgres rate limit on creation and Problem Details everywhere (full contract)
+-    reqs: [REQ-021, REQ-038, REQ-039]
+-    deps: [I4]
+-    description: >
+-      Migration V4__rate_limit.sql adds rate_limit_bucket (Bucket4j PostgreSQL schema, String key).
+-      config: RateLimitConfig builds the PostgreSQLSelectForUpdateBasedProxyManager from the pinned bucket4j_jdk17-postgresql
+-      (do not hand-roll a limiter); WebConfig registers the interceptor.
+-      domain: CreationRateLimiter port and RateLimitedException(retryAfterSeconds).
+-      persistence: PostgresCreationRateLimiter (capacity shortlink.rate-limit.creations-per-minute,
+-      refillIntervally per minute, key = owner; fails closed with 503).
+-      api: RateLimitInterceptor on POST /api/v1/links runs after auth and before body binding, so 400s and replays
+-      count and 401s do not. It answers 429 with Retry-After = ceil(nanosToRefill/1e9), min 1.
+-      common: audit ApiExceptionHandler and the entry point so every 400 (including malformed JSON), 401, 403, 404, 409,
+-      410, 429 and 503 is application/problem+json with type urn:shortlink:problem:<slug>, title, and status equal to the HTTP status.
+-      Finalize the README Configuration section with every shortlink.* property.
+-      Tests: PostgresCreationRateLimiterTest/RateLimitHttpTest (61st -> 429, mixed 201/200/400 count, 401 does not,
+-      other owner unaffected), a two-limiter-instances-on-one-DB test for REQ-039 and ProblemDetailsHttpTest.
+-    done_when: >
+-      Contract tests for REQ-021, REQ-038 and REQ-039 pass, and the full contract suite
+-      (src/test/java/app/shortlink/contract/, REQ-001 to REQ-042) passes together with all unit, web, HTTP and ArchUnit tests.
+-    inputs: []
+diff --git a/release-calendar.yaml b/release-calendar.yaml
+new file mode 100644
+index 0000000..f88f653
+--- /dev/null
++++ b/release-calendar.yaml
+@@ -0,0 +1,5 @@
++# Owned by release management. Freeze windows block normal releases (emergency changes use break-glass).
++freezes:
++  - from: "2026-12-21T00:00:00Z"
++    to:   "2027-01-04T00:00:00Z"
++    reason: "year-end trading freeze"
+diff --git a/review/findings.yaml b/review/findings.yaml
+deleted file mode 100644
+index 1c91483..0000000
+--- a/review/findings.yaml
++++ /dev/null
+@@ -1,98 +0,0 @@
+-# F1-F9, F14, F15 and F19 of earlier review rounds are no longer listed: the full run is green (424 tests, 0 failures),
+-# including the repro tests under src/test/java/app/shortlink/review/. F8 (expiresAt truncated to microseconds at
+-# parse time) and F19 (port limited to 1-65535) were also checked in the code.
+-# No blocking findings are open. F21 and F22 are new; the rest are carried over and still apply.
+-findings:
+-  - id: F20
+-    severity: advisory
+-    file: src/main/java/app/shortlink/persistence/CachedRedirectLookup.java:123
+-    issue: >-
+-      By inspection (not tested), Caffeine's AsyncCache logs every failed load at WARNING with the full exception. During
+-      a database outage each uncached public GET /{code} would therefore write a stack trace, in addition to the
+-      handler's one-line warning, so anyone can flood the logs. Consider completing the future with a result value
+-      that carries the failure (and is not cached), or filtering that logger.
+-    spec_ref: general
+-    repro_test: null
+-  - id: F17
+-    severity: advisory
+-    file: src/main/java/app/shortlink/domain/UrlPolicy.java:181
+-    issue: >-
+-      The F15 fix refuses only the deviation characters. IDN.toASCII with ALLOW_UNASSIGNED applies IDNA2003 /
+-      Unicode 3.2 mappings, so by inspection (not tested) characters outside those tables, such as the invisible
+-      U+2064 or uppercase letters added later, would be punycode-encoded instead of removed or lower-cased as
+-      browsers do. The stored host would then differ from the one a browser derives from the submitted url. Consider
+-      refusing unassigned code points (drop ALLOW_UNASSIGNED) and checking what that excludes.
+-    spec_ref: REQ-010
+-    repro_test: null
+-  - id: F18
+-    severity: advisory
+-    file: README.md:3
+-    issue: >-
+-      The delivered README is stale. It says only GET /api/v1/ping is implemented, that the shortlink.* properties are
+-      not yet in application.yml (line 264), and that security denies /actuator/metrics, /actuator/prometheus and
+-      /actuator/info (lines 324-325). SecurityConfig makes GET metrics and prometheus public, so an operator relying
+-      on the README would believe they are protected. Update it against the code.
+-    spec_ref: general
+-    repro_test: null
+-  - id: F16
+-    severity: advisory
+-    file: src/main/java/app/shortlink/persistence/PostgresCreationRateLimiter.java:52
+-    issue: >-
+-      Bucket4j keeps each bucket's configuration in the stored state, and no configuration replacement is requested.
+-      By inspection, a changed shortlink.rate-limit.creations-per-minute would not apply to owners who already have
+-      a row in rate_limit_bucket. Use implicit configuration replacement with a version derived from the limit.
+-    spec_ref: REQ-038
+-    repro_test: null
+-  - id: F10
+-    severity: advisory
+-    file: src/main/java/app/shortlink/common/ApiExceptionHandler.java:85
+-    issue: >-
+-      TransactionTemplate failures such as CannotCreateTransactionException are not DataAccessExceptions. A database
+-      loss at the transaction in link insert or stats query would answer 500 and log at error level instead of the
+-      intended 503. Found by inspection.
+-    spec_ref: general
+-    repro_test: null
+-  - id: F11
+-    severity: advisory
+-    file: src/main/java/app/shortlink/analytics/PostgresDailySaltSource.java:72
+-    issue: >-
+-      Old salts are removed only from memory; visitor_salt rows are kept forever next to the click hashes. Anyone
+-      with database access can recover IPv4 addresses by brute force. Purge salts older than about a day.
+-    spec_ref: REQ-031
+-    repro_test: null
+-  - id: F12
+-    severity: advisory
+-    file: src/main/java/app/shortlink/security/SecurityConfig.java:35
+-    issue: >-
+-      Metrics and Prometheus are readable without authentication on the public port. In addition, the public
+-      GET /{code} matcher also matches GET /actuator, which by inspection opens the actuator discovery page although
+-      the comment says other actuator endpoints stay denied. Use a separate management port and deny /actuator
+-      explicitly.
+-    spec_ref: general
+-    repro_test: null
+-  - id: F13
+-    severity: advisory
+-    file: src/main/java/app/shortlink/config/ApiKeyBootstrap.java:34
+-    issue: >-
+-      Bootstrap only upserts. A key removed or rotated out of shortlink.security.bootstrap-keys stays valid
+-      indefinitely, and nothing in the reviewed code revokes it.
+-    spec_ref: REQ-042
+-    repro_test: null
+-  - id: F21
+-    severity: advisory
+-    file: src/main/java/app/shortlink/domain/UserAgentClassifier.java:13
+-    issue: >-
+-      By inspection (not tested), the bare substring "bot" is checked before the browser tokens, so a normal browser
+-      whose User-Agent merely contains those letters (e.g. the device name "CUBOT" in Chrome on Cubot Android phones)
+-      is counted as bot. Exclude such known false positives or match bot tokens more narrowly.
+-    spec_ref: REQ-030
+-    repro_test: null
+-  - id: F22
+-    severity: advisory
+-    file: src/main/java/app/shortlink/security/SecurityConfig.java:35
+-    issue: >-
+-      By inspection (not tested), the public redirect matcher allows GET only, so HEAD /{code} falls through to
+-      denyAll. Link checkers and previewers that use HEAD would see a refusal instead of the redirect. The spec only
+-      requires GET. If HEAD is opened, decide whether it should record a click.
+-    spec_ref: general
+-    repro_test: null
+diff --git a/spec/questions.yaml b/spec/questions.yaml
+deleted file mode 100644
+index 83f8d36..0000000
+--- a/spec/questions.yaml
++++ /dev/null
+@@ -1,21 +0,0 @@
+-questions:
+-  - id: Q1
+-    question: "Which status do invalid create requests answer when the ticket names none: bad alias format/length, reserved alias, malformed expiresAt, missing url? (AC-2 says 400 only for refused hosts; AC-3 says 409 only for duplicates.)"
+-    recommended_default: "400 Problem Details for all of them; 409 only for duplicate alias and Idempotency-Key reuse with a different body."
+-    consequence_of_default: "Tests for REQ-013, REQ-015 and malformed input expect 400. A reserved alias is treated as invalid input, not as a conflict."
+-  - id: Q2
+-    question: "Is a create request with expiresAt in the past (or now) rejected?"
+-    recommended_default: "Yes: 400 Problem Details when expiresAt <= now (from the injected Clock)."
+-    consequence_of_default: "A test needing an expired link (REQ-019) must create it with a short future expiresAt and advance the Clock, or seed it directly. It cannot POST a past instant."
+-  - id: Q3
+-    question: "What do responses show for url and a missing expiresAt: the normalized url (punycode host) or the url as submitted, and expiresAt null or left out?"
+-    recommended_default: "url is the normalized url (punycode host) everywhere it appears (create, read, list, Location). expiresAt is present as JSON null when not set."
+-    consequence_of_default: "Tests compare body.url and Location with the punycode form, and assert that the expiresAt key exists with value null."
+-  - id: Q4
+-    question: "How are the clicksByDay / uniqueVisitorsByDay arrays ordered, do they include days with zero clicks, and does topReferrers count clicks without a Referer?"
+-    recommended_default: "Ascending by date, only days with at least one click (empty arrays for a link with no clicks). Clicks without a Referer are left out of topReferrers but count in totalClicks."
+-    consequence_of_default: "Stats tests assert exact array contents and order on that basis. Stats for a new link are {totalClicks: 0, clicksByDay: [], topReferrers: [], userAgents: {browser: 0, bot: 0, other: 0}, uniqueVisitorsByDay: []}."
+-  - id: Q5
+-    question: "Which POST /api/v1/links requests count toward the 60/minute per-owner limit: every authenticated attempt, or only successful creations (excluding idempotent replays and 4xx)?"
+-    recommended_default: "Every authenticated POST /api/v1/links counts, including replays and rejected bodies. Retry-After is a whole number of seconds >= 1 until the window resets."
+-    consequence_of_default: "The REQ-038 test sends 61 POSTs and expects 429 on the 61st no matter what happened to the earlier ones. Unauthenticated requests (401) do not count."
+diff --git a/spec/spec.yaml b/spec/spec.yaml
+deleted file mode 100644
+index 3264b07..0000000
+--- a/spec/spec.yaml
++++ /dev/null
+@@ -1,313 +0,0 @@
+-ticket: URL-101
+-clarifications:
+-  - id: Q1
+-    date: 2026-12-03
+-    question: "Which status do invalid create requests answer when the ticket names none: bad alias format/length, reserved alias, malformed expiresAt, missing url?"
+-    answer: "400 Problem Details for all of them; 409 only for duplicate alias and Idempotency-Key reuse with a different body."
+-    answered_by: default_accepted
+-    note: no human answer was given
+-    affects: [REQ-002, REQ-007, REQ-013, REQ-015]
+-  - id: Q2
+-    date: 2026-12-03
+-    question: "Is a create request with expiresAt in the past (or now) rejected?"
+-    answer: "Yes: 400 Problem Details when expiresAt <= now (from the injected Clock)."
+-    answered_by: default_accepted
+-    note: no human answer was given
+-    affects: [REQ-002, REQ-019]
+-  - id: Q3
+-    date: 2026-12-03
+-    question: "What do responses show for url and a missing expiresAt: the normalized url (punycode host) or the url as submitted, and expiresAt null or left out?"
+-    answer: "url is the normalized url (punycode host) everywhere it appears (create, read, list, Location). expiresAt is present as JSON null when not set."
+-    answered_by: default_accepted
+-    note: no human answer was given
+-    affects: [REQ-001, REQ-010, REQ-017]
+-  - id: Q4
+-    date: 2026-12-03
+-    question: "How are the clicksByDay / uniqueVisitorsByDay arrays ordered, do they include days with zero clicks, and does topReferrers count clicks without a Referer?"
+-    answer: "Ascending by date, only days with at least one click (empty arrays for a link with no clicks). Clicks without a Referer are left out of topReferrers but count in totalClicks."
+-    answered_by: default_accepted
+-    note: no human answer was given
+-    affects: [REQ-032, REQ-033]
+-  - id: Q5
+-    date: 2026-12-03
+-    question: "Which POST /api/v1/links requests count toward the 60/minute per-owner limit: every authenticated attempt, or only successful creations (excluding idempotent replays and 4xx)?"
+-    answer: "Every authenticated POST /api/v1/links counts, including replays and rejected bodies. Retry-After is a whole number of seconds >= 1 until the window resets."
+-    answered_by: default_accepted
+-    note: no human answer was given
+-    affects: [REQ-038]
+-reqs:
+-  # AC-1: creation
+-  - id: REQ-001
+-    text: "POST /api/v1/links with a valid X-Api-Key and body {url, alias?, expiresAt?} creates a link owned by the key's owner and answers 201 with {code, url, expiresAt}."
+-    source: [AC-1]
+-    acceptance:
+-      - "POST /api/v1/links with valid X-Api-Key and {url:'https://example.com/a'} -> 201"
+-      - "response body has fields code, url, expiresAt"
+-      - "POST without expiresAt -> 201, body has key expiresAt with value null (Q3)"
+-      - "GET /api/v1/links with the same key lists the new code; with another owner's key, GET /api/v1/links/{code} -> 403"
+-  - id: REQ-002
+-    text: "expiresAt is accepted as an ISO-8601 instant (e.g. 2026-12-31T23:59:59Z) and echoed in the response. A malformed expiresAt, or one at or before now (injected Clock), is refused with 400."
+-    source: [AC-1]
+-    acceptance:
+-      - "POST /api/v1/links with expiresAt '2027-12-31T23:59:59Z' -> 201, body.expiresAt represents the same instant"
+-      - "POST with expiresAt 'not-a-date' -> 400 Problem Details, no link created (Q1)"
+-      - "POST with expiresAt equal to or before the Clock's now -> 400 Problem Details, no link created (Q2)"
+-  - id: REQ-003
+-    text: "Without alias the code is 7 characters of [A-Za-z0-9] generated from SecureRandom, retried on collision."
+-    source: [AC-1]
+-    acceptance:
+-      - "POST /api/v1/links without alias -> 201, body.code matches ^[A-Za-z0-9]{7}$"
+-      - "many creations without alias all return distinct codes and all succeed (collision is retried, not surfaced as an error)"
+-  - id: REQ-004
+-    text: "A retry with the same Idempotency-Key and the same body by the same owner returns 200 with the same link."
+-    source: [AC-1]
+-    acceptance:
+-      - "POST twice with same key, same Idempotency-Key, same body -> first 201, second 200"
+-      - "second response body.code equals first body.code; no second link appears in GET /api/v1/links"
+-  - id: REQ-005
+-    text: "Reusing an Idempotency-Key with a different body answers 409."
+-    source: [AC-1]
+-    acceptance:
+-      - "POST with Idempotency-Key K and body A -> 201; POST with K and body B (different url) -> 409 Problem Details"
+-  - id: REQ-006
+-    text: "Idempotency-Key is scoped per owner."
+-    source: [AC-1]
+-    acceptance:
+-      - "owner A and owner B each POST with the same Idempotency-Key -> both 201 with different codes"
+-
+-  # AC-2: url validation
+-  - id: REQ-007
+-    text: "url must be absolute http or https; otherwise refused with 400. A missing url is refused with 400."
+-    source: [AC-2]
+-    acceptance:
+-      - "POST with body {} (no url) -> 400 Problem Details (Q1)"
+-      - "POST with url 'ftp://example.com/x' -> 400 Problem Details"
+-      - "POST with url 'javascript:alert(1)' -> 400"
+-      - "POST with relative url '/path' -> 400"
+-  - id: REQ-008
+-    text: "url must be at most 2048 characters."
+-    source: [AC-2]
+-    acceptance:
+-      - "POST with a 2048-char http(s) url -> 201"
+-      - "POST with a 2049-char http(s) url -> 400"
+-  - id: REQ-009
+-    text: "url must not contain userinfo."
+-    source: [AC-2]
+-    acceptance:
+-      - "POST with url 'https://user:pass@example.com/' -> 400"
+-      - "POST with url 'https://user@example.com/' -> 400"
+-  - id: REQ-010
+-    text: "Hosts are converted to punycode; the normalized url is what create, read, list and Location show."
+-    source: [AC-2]
+-    acceptance:
+-      - "POST with url 'https://bücher.example/x' -> 201; body.url is 'https://xn--bcher-kva.example/x' (Q3)"
+-      - "GET /api/v1/links/{code} and GET /api/v1/links show url 'https://xn--bcher-kva.example/x' (Q3)"
+-      - "GET /{code} Location host is 'xn--bcher-kva.example'"
+-  - id: REQ-011
+-    text: "Links to this service's own host (property shortlink.public-host, default localhost) or its subdomains are refused with 400."
+-    source: [AC-2]
+-    acceptance:
+-      - "with defaults, POST url 'http://localhost/x' -> 400"
+-      - "with defaults, POST url 'http://sub.localhost/x' -> 400"
+-      - "with shortlink.public-host=sho.rt, POST url 'https://sho.rt/abc' -> 400"
+-  - id: REQ-012
+-    text: "Links to known shortener domains (property shortlink.blocked-hosts, default bit.ly,tinyurl.com,t.co,goo.gl,ow.ly) or their subdomains are refused with 400."
+-    source: [AC-2]
+-    acceptance:
+-      - "POST url 'https://bit.ly/x', 'https://tinyurl.com/x', 'https://t.co/x', 'https://goo.gl/x', 'https://ow.ly/x' -> 400 each"
+-      - "POST url 'https://www.bit.ly/x' -> 400"
+-      - "POST url 'https://notbit.ly/x' -> 201 (suffix match is on label boundary only)"
+-      - "host comparison is case-insensitive: 'https://BIT.LY/x' -> 400"
+-
+-  # AC-3: alias
+-  - id: REQ-013
+-    text: "alias is 3-32 characters of [A-Za-z0-9_-]."
+-    source: [AC-3]
+-    acceptance:
+-      - "POST alias 'abc' (3) and a 32-char alias -> 201, body.code equals the alias"
+-      - "POST alias 'ab' (2), a 33-char alias, or 'a b!' -> 400 Problem Details, no link created (Q1)"
+-  - id: REQ-014
+-    text: "alias is case-sensitive."
+-    source: [AC-3]
+-    acceptance:
+-      - "POST alias 'MyLink1' then alias 'mylink1' -> both 201; GET /MyLink1 and GET /mylink1 redirect to their own targets"
+-  - id: REQ-015
+-    text: "alias must not be a reserved word (api, admin, actuator, health, static, assets), matched case-insensitively."
+-    source: [AC-3]
+-    acceptance:
+-      - "POST alias 'api', 'admin', 'actuator', 'health', 'static', 'assets' -> 400 Problem Details (not 409), no link created (Q1)"
+-      - "POST alias 'ADMIN' or 'Health' -> 400 Problem Details"
+-  - id: REQ-016
+-    text: "A duplicate alias answers 409."
+-    source: [AC-3]
+-    acceptance:
+-      - "POST alias X -> 201; POST alias X again (any owner, different body / no Idempotency-Key) -> 409 Problem Details"
+-
+-  # AC-4: redirect
+-  - id: REQ-017
+-    text: "GET /{code} answers 302 with Location = target and Cache-Control: private, no-store."
+-    source: [AC-4]
+-    acceptance:
+-      - "GET /{code} (no auth, redirects not followed) -> 302"
+-      - "header Location equals the stored normalized target url (punycode host) (Q3)"
+-      - "header Cache-Control is 'private, no-store'"
+-  - id: REQ-018
+-    text: "GET /{code} answers 404 for unknown codes."
+-    source: [AC-4]
+-    acceptance:
+-      - "GET /ZZunknownZZ -> 404 Problem Details"
+-  - id: REQ-019
+-    text: "GET /{code} answers 410 for expired links."
+-    source: [AC-4]
+-    acceptance:
+-      - "link created with a short future expiresAt, then the injected Clock advanced past it (or the link seeded directly in the database) -> GET /{code} -> 410 Problem Details; a past expiresAt cannot be POSTed (Q2)"
+-  - id: REQ-020
+-    text: "GET /{code} answers 410 for disabled links."
+-    source: [AC-4, AC-5]
+-    acceptance:
+-      - "DELETE /api/v1/links/{code} -> 204, then GET /{code} -> 410 Problem Details immediately (no wait)"
+-  - id: REQ-021
+-    text: "All errors are RFC 9457 Problem Details."
+-    source: [AC-4]
+-    acceptance:
+-      - "every 400/401/403/404/409/410/429 response has Content-Type application/problem+json"
+-      - "body contains status (matching HTTP status) and title"
+-
+-  # AC-5: owner API
+-  - id: REQ-022
+-    text: "GET /api/v1/links lists the caller's links as {links: [{code, url, expiresAt, disabled}]}."
+-    source: [AC-5]
+-    acceptance:
+-      - "GET /api/v1/links -> 200, body.links is an array; each item has code, url, expiresAt, disabled"
+-      - "list contains only links owned by the caller, never another owner's links"
+-  - id: REQ-023
+-    text: "GET /api/v1/links/{code} returns {code, url, expiresAt, disabled} for the caller's link."
+-    source: [AC-5]
+-    acceptance:
+-      - "GET /api/v1/links/{code} -> 200 with code, url, expiresAt, disabled=false"
+-      - "after DELETE, GET /api/v1/links/{code} -> 200 with disabled=true"
+-  - id: REQ-024
+-    text: "DELETE /api/v1/links/{code} disables the caller's link and answers 204."
+-    source: [AC-5]
+-    acceptance:
+-      - "DELETE /api/v1/links/{code} -> 204, empty body"
+-  - id: REQ-025
+-    text: "Another owner's link answers 403 on the owner API."
+-    source: [AC-5, AC-7]
+-    acceptance:
+-      - "GET /api/v1/links/{code} with another owner's key -> 403"
+-      - "DELETE /api/v1/links/{code} with another owner's key -> 403; link still redirects (302)"
+-      - "GET /api/v1/links/{code}/stats with another owner's key -> 403"
+-  - id: REQ-026
+-    text: "Unknown codes on the owner API answer 404 after authentication."
+-    source: [AC-5]
+-    acceptance:
+-      - "GET, DELETE /api/v1/links/{unknown} and GET /api/v1/links/{unknown}/stats with valid key -> 404"
+-      - "same requests without a key -> 401 (not 404)"
+-  - id: REQ-027
+-    text: "Missing or invalid API key answers 401 on the owner API."
+-    source: [AC-5]
+-    acceptance:
+-      - "POST/GET /api/v1/links, GET/DELETE /api/v1/links/{code}, GET /api/v1/links/{code}/stats without X-Api-Key -> 401"
+-      - "same with X-Api-Key 'wrong' -> 401"
+-
+-  # AC-6: click capture
+-  - id: REQ-028
+-    text: "Each redirect records a click asynchronously and never slows or fails the redirect."
+-    source: [AC-6]
+-    acceptance:
+-      - "GET /{code} -> 302 and a click for that code becomes visible in stats"
+-      - "when click persistence fails or the queue is full, GET /{code} still answers 302"
+-  - id: REQ-029
+-    text: "Clicks go through a bounded queue with batched writes; dropped clicks increment metric shortlink.clicks.dropped."
+-    source: [AC-6]
+-    acceptance:
+-      - "GET /actuator/metrics/shortlink.clicks.dropped -> 200 (metric registered)"
+-      - "unit: when the queue is full, enqueue does not block and the counter increments by the number of dropped clicks"
+-      - "unit: the writer persists queued clicks in batches (multiple clicks per write)"
+-  - id: REQ-030
+-    text: "Stored per click: timestamp, referrer host only, user-agent class (browser/bot/other), and visitor hash = SHA-256(ip + daily salt)."
+-    source: [AC-6]
+-    acceptance:
+-      - "Referer 'https://news.example.com/a?b=c' is stored/reported as host 'news.example.com'"
+-      - "User-Agent of a common browser -> browser; a crawler (e.g. Googlebot) -> bot; anything else / missing -> other"
+-      - "unit: visitor hash equals SHA-256(ip + salt-of-the-day); same ip same day -> same hash; different day salt -> different hash"
+-  - id: REQ-031
+-    text: "Raw IPs and URL query strings are never stored or logged."
+-    source: [AC-6]
+-    acceptance:
+-      - "click table has no column containing a raw IP or a query string; stored referrer contains no '?'"
+-      - "captured application logs during a redirect with Referer and query string contain neither the client IP nor the query string"
+-
+-  # AC-7: stats
+-  - id: REQ-032
+-    text: "GET /api/v1/links/{code}/stats (owner only) returns {code, totalClicks, clicksByDay: [{date, clicks}], topReferrers: [{host, clicks}], userAgents: {browser, bot, other}, uniqueVisitorsByDay: [{date, visitors}]}."
+-    source: [AC-7]
+-    acceptance:
+-      - "GET /api/v1/links/{code}/stats -> 200, Content-Type application/json, all listed fields present"
+-      - "after N redirects, totalClicks == N and userAgents.browser + bot + other == N"
+-      - "uniqueVisitorsByDay counts distinct visitor hashes per day (2 clicks from same IP same day -> visitors 1)"
+-      - "clicksByDay and uniqueVisitorsByDay are sorted ascending by date and contain only days with at least one click (Q4)"
+-      - "new link with no clicks -> {code, totalClicks: 0, clicksByDay: [], topReferrers: [], userAgents: {browser: 0, bot: 0, other: 0}, uniqueVisitorsByDay: []} (Q4)"
+-  - id: REQ-033
+-    text: "topReferrers contains at most the top 5 referrer hosts by clicks."
+-    source: [AC-7]
+-    acceptance:
+-      - "clicks from 6+ distinct referrer hosts -> topReferrers has 5 entries, sorted by clicks descending"
+-      - "a click without a Referer header is not in topReferrers but counts in totalClicks (Q4)"
+-  - id: REQ-034
+-    text: "Dates in stats are UTC in YYYY-MM-DD format."
+-    source: [AC-7]
+-    acceptance:
+-      - "clicksByDay[].date and uniqueVisitorsByDay[].date match ^\\d{4}-\\d{2}-\\d{2}$ and equal the UTC date of the click"
+-  - id: REQ-035
+-    text: "Clicks appear in stats within 5 seconds."
+-    source: [AC-7]
+-    acceptance:
+-      - "GET /{code} then poll GET /api/v1/links/{code}/stats -> totalClicks reflects the click within 5 s"
+-
+-  # AC-8: cache / resilience
+-  - id: REQ-036
+-    text: "Redirects are served from a cache with 30 s TTL and keep working for cached codes while the database is down."
+-    source: [AC-8]
+-    acceptance:
+-      - "GET /{code} (warms cache); database made unavailable; GET /{code} within 30 s -> 302 with same Location"
+-      - "unit: cache entry expires after 30 s (fixed/advanced Clock or ticker)"
+-  - id: REQ-037
+-    text: "Disabling a link evicts it from the local cache."
+-    source: [AC-8, AC-5]
+-    acceptance:
+-      - "GET /{code} -> 302 (cached); DELETE /api/v1/links/{code} -> 204; GET /{code} -> 410 immediately"
+-
+-  # AC-9: rate limit
+-  - id: REQ-038
+-    text: "Link creation is rate limited per owner (default 60/minute); exceeding it answers 429 with Retry-After. Every authenticated POST /api/v1/links counts, including idempotent replays and rejected bodies; unauthenticated (401) requests do not."
+-    source: [AC-9]
+-    acceptance:
+-      - "61st POST /api/v1/links by one owner within a minute -> 429 Problem Details with header Retry-After (whole number of seconds >= 1 until the window resets)"
+-      - "60 authenticated POSTs that are a mix of 201, idempotent 200 replays and 400 rejections, then a 61st POST -> 429 (Q5)"
+-      - "POSTs without a valid X-Api-Key -> 401 and do not use up the owner's limit (Q5)"
+-      - "another owner is not affected: POST -> 201"
+-  - id: REQ-039
+-    text: "The rate limit is shared across instances through Postgres."
+-    source: [AC-9]
+-    acceptance:
+-      - "two app instances on the same database: combined creations for one owner beyond the limit within a minute -> 429"
+-
+-  # AC-10: ops / security
+-  - id: REQ-040
+-    text: "Actuator liveness and readiness probes are exposed."
+-    source: [AC-10]
+-    acceptance:
+-      - "GET /actuator/health/liveness -> 200 without API key, body.status UP"
+-      - "GET /actuator/health/readiness -> 200 without API key, body.status UP"
+-  - id: REQ-041
+-    text: "API keys are stored only as SHA-256 hashes."
+-    source: [AC-10]
+-    acceptance:
+-      - "api key table contains the SHA-256 hash of each key and no plaintext key value"
+-  - id: REQ-042
+-    text: "Bootstrap keys come from property shortlink.security.bootstrap-keys as owner:key pairs."
+-    source: [AC-10]
+-    acceptance:
+-      - "with shortlink.security.bootstrap-keys=alice:k1,bob:k2, POST /api/v1/links with X-Api-Key k1 -> 201 owned by alice; k2 owned by bob (cross-access -> 403)"
+diff --git a/src/main/java/app/shortlink/api/RedirectController.java b/src/main/java/app/shortlink/api/RedirectController.java
+index 03c4eb7..72440e0 100644
+--- a/src/main/java/app/shortlink/api/RedirectController.java
++++ b/src/main/java/app/shortlink/api/RedirectController.java
+@@ -2,7 +2,7 @@ package app.shortlink.api;
+ 
+ import app.shortlink.common.ProblemErrorController;
+ import app.shortlink.domain.ClickCapture;
+-import app.shortlink.domain.RedirectService;
++import app.shortlink.domain.LinkService;
+ import jakarta.servlet.DispatcherType;
+ import jakarta.servlet.http.HttpServletRequest;
+ import org.springframework.http.HttpHeaders;
+@@ -22,11 +22,11 @@ public class RedirectController {
+     /** Set explicitly so Spring Security's cache-control header writer leaves it alone. */
+     static final String CACHE_CONTROL = "private, no-store";
+ 
+-    private final RedirectService redirectService;
++    private final LinkService linkService;
+     private final ClickCapture clickCapture;
+ 
+-    public RedirectController(RedirectService redirectService, ClickCapture clickCapture) {
+-        this.redirectService = redirectService;
++    public RedirectController(LinkService linkService, ClickCapture clickCapture) {
++        this.linkService = linkService;
+         this.clickCapture = clickCapture;
+     }
+ 
+@@ -36,7 +36,7 @@ public class RedirectController {
+             // Defence in depth: an error dispatch must never resolve (or count a click for) a user's link.
+             return ProblemErrorController.render(request);
+         }
+-        String target = redirectService.resolve(code);
++        String target = linkService.resolve(code);
+         capture(code, request);
+         return ResponseEntity.status(HttpStatus.FOUND)
+                 .header(HttpHeaders.LOCATION, target)
+diff --git a/src/main/java/app/shortlink/api/StatsController.java b/src/main/java/app/shortlink/api/StatsController.java
+index dcc9648..70701be 100644
+--- a/src/main/java/app/shortlink/api/StatsController.java
++++ b/src/main/java/app/shortlink/api/StatsController.java
+@@ -1,6 +1,6 @@
+ package app.shortlink.api;
+ 
+-import app.shortlink.domain.StatsService;
++import app.shortlink.domain.LinkService;
+ import app.shortlink.security.CurrentOwner;
+ import org.springframework.web.bind.annotation.GetMapping;
+ import org.springframework.web.bind.annotation.PathVariable;
+@@ -10,14 +10,14 @@ import org.springframework.web.bind.annotation.RestController;
+ @RestController
+ public class StatsController {
+ 
+-    private final StatsService statsService;
++    private final LinkService linkService;
+ 
+-    public StatsController(StatsService statsService) {
+-        this.statsService = statsService;
++    public StatsController(LinkService linkService) {
++        this.linkService = linkService;
+     }
+ 
+     @GetMapping("/api/v1/links/{code}/stats")
+     public StatsResponse stats(@PathVariable String code) {
+-        return StatsResponse.from(statsService.stats(CurrentOwner.require(), code));
++        return StatsResponse.from(linkService.stats(CurrentOwner.require(), code));
+     }
+ }
+diff --git a/src/main/java/app/shortlink/config/AnalyticsConfig.java b/src/main/java/app/shortlink/config/AnalyticsConfig.java
+index d202b5c..6fc9a91 100644
+--- a/src/main/java/app/shortlink/config/AnalyticsConfig.java
++++ b/src/main/java/app/shortlink/config/AnalyticsConfig.java
+@@ -4,10 +4,7 @@ import app.shortlink.analytics.ClickBatchWriter;
+ import app.shortlink.analytics.ClickQueue;
+ import app.shortlink.analytics.ClickRepository;
+ import app.shortlink.domain.ClickCapture;
+-import app.shortlink.domain.ClickStatsQuery;
+ import app.shortlink.domain.DailySaltSource;
+-import app.shortlink.domain.LinkStore;
+-import app.shortlink.domain.StatsService;
+ import io.micrometer.core.instrument.MeterRegistry;
+ import java.time.Clock;
+ import java.time.Duration;
+@@ -54,9 +51,4 @@ public class AnalyticsConfig {
+     ClickCapture clickCapture(Clock clock, DailySaltSource dailySaltSource, ClickQueue clickQueue) {
+         return new ClickCapture(clock, dailySaltSource, clickQueue);
+     }
+-
+-    @Bean
+-    StatsService statsService(LinkStore linkStore, ClickStatsQuery clickStatsQuery) {
+-        return new StatsService(linkStore, clickStatsQuery);
+-    }
+ }
+diff --git a/src/main/java/app/shortlink/config/DomainConfig.java b/src/main/java/app/shortlink/config/DomainConfig.java
+index b0fc000..8d54954 100644
+--- a/src/main/java/app/shortlink/config/DomainConfig.java
++++ b/src/main/java/app/shortlink/config/DomainConfig.java
+@@ -1,6 +1,7 @@
+ package app.shortlink.config;
+ 
+ import app.shortlink.domain.AliasPolicy;
++import app.shortlink.domain.ClickStatsQuery;
+ import app.shortlink.domain.CodeGenerator;
+ import app.shortlink.domain.LinkService;
+ import app.shortlink.domain.LinkStore;
+@@ -38,7 +39,9 @@ public class DomainConfig {
+             AliasPolicy aliasPolicy,
+             CodeGenerator codeGenerator,
+             RedirectLookup redirectLookup,
+-            Clock clock) {
+-        return new LinkService(linkStore, urlPolicy, aliasPolicy, codeGenerator, redirectLookup, clock);
++            Clock clock,
++            ClickStatsQuery clickStatsQuery) {
++        return new LinkService(
++                linkStore, urlPolicy, aliasPolicy, codeGenerator, redirectLookup, clock, clickStatsQuery);
+     }
+ }
+diff --git a/src/main/java/app/shortlink/config/RedirectConfig.java b/src/main/java/app/shortlink/config/RedirectConfig.java
+index c7cf975..e73d408 100644
+--- a/src/main/java/app/shortlink/config/RedirectConfig.java
++++ b/src/main/java/app/shortlink/config/RedirectConfig.java
+@@ -2,14 +2,13 @@ package app.shortlink.config;
+ 
+ import app.shortlink.domain.LinkStore;
+ import app.shortlink.domain.RedirectLookup;
+-import app.shortlink.domain.RedirectService;
+ import app.shortlink.persistence.CachedRedirectLookup;
+ import java.time.Clock;
+ import java.time.Duration;
+ import org.springframework.context.annotation.Bean;
+ import org.springframework.context.annotation.Configuration;
+ 
+-/** Public redirect wiring: the cached lookup (shortlink.cache.*) and the redirect service. */
++/** Public redirect wiring: the cached lookup (shortlink.cache.*). */
+ @Configuration
+ public class RedirectConfig {
+ 
+@@ -23,9 +22,4 @@ public class RedirectConfig {
+         long maxSize = cache == null || cache.maxSize() <= 0 ? DEFAULT_MAX_SIZE : cache.maxSize();
+         return new CachedRedirectLookup(linkStore, ttl, maxSize, clock);
+     }
+-
+-    @Bean
+-    RedirectService redirectService(RedirectLookup redirectLookup, Clock clock) {
+-        return new RedirectService(redirectLookup, clock);
+-    }
+ }
+diff --git a/src/main/java/app/shortlink/domain/LinkService.java b/src/main/java/app/shortlink/domain/LinkService.java
+index e2b089a..b63bada 100644
+--- a/src/main/java/app/shortlink/domain/LinkService.java
++++ b/src/main/java/app/shortlink/domain/LinkService.java
+@@ -8,7 +8,10 @@ import java.util.List;
+ import java.util.Objects;
+ import java.util.Optional;
+ 
+-/** Owner-facing link operations: create, list, get, disable. */
++/**
++ * Link operations: create, list, get, disable, the public redirect and owner stats. RedirectService and
++ * StatsService were folded in here so everything about a link lives in one place.
++ */
+ public final class LinkService {
+ 
+     /** Attempts at finding a free generated code before giving up (503). */
+@@ -31,6 +34,10 @@ public final class LinkService {
+     private final CodeGenerator codeGenerator;
+     private final RedirectLookup redirectLookup;
+     private final Clock clock;
++    private final ClickStatsQuery statsQuery;
++
++    /** Maximum number of referrer hosts reported (REQ-033). */
++    public static final int TOP_REFERRERS = 5;
+ 
+     public LinkService(
+             LinkStore store,
+@@ -39,12 +46,24 @@ public final class LinkService {
+             CodeGenerator codeGenerator,
+             RedirectLookup redirectLookup,
+             Clock clock) {
++        this(store, urlPolicy, aliasPolicy, codeGenerator, redirectLookup, clock, null);
++    }
++
++    public LinkService(
++            LinkStore store,
++            UrlPolicy urlPolicy,
++            AliasPolicy aliasPolicy,
++            CodeGenerator codeGenerator,
++            RedirectLookup redirectLookup,
++            Clock clock,
++            ClickStatsQuery statsQuery) {
+         this.store = Objects.requireNonNull(store, "store");
+         this.urlPolicy = Objects.requireNonNull(urlPolicy, "urlPolicy");
+         this.aliasPolicy = Objects.requireNonNull(aliasPolicy, "aliasPolicy");
+         this.codeGenerator = Objects.requireNonNull(codeGenerator, "codeGenerator");
+         this.redirectLookup = Objects.requireNonNull(redirectLookup, "redirectLookup");
+         this.clock = Objects.requireNonNull(clock, "clock");
++        this.statsQuery = statsQuery;
+     }
+ 
+     public CreateLinkResult create(OwnerId owner, CreateLinkCommand command) {
+@@ -181,6 +200,39 @@ public final class LinkService {
+         redirectLookup.evict(link.code());
+     }
+ 
++    /**
++     * The stored normalized target url of a followable link. Disabled state is checked on every hit, so a cached
++     * snapshot never revives a disabled link.
++     *
++     * @throws LinkNotFoundException unknown code
++     * @throws LinkGoneException disabled link
++     */
++    public String resolve(String code) {
++        Objects.requireNonNull(code, "code");
++        Link link = redirectLookup.find(code).orElseThrow(LinkNotFoundException::new);
++        if (link.disabled()) {
++            throw new LinkGoneException(LinkGoneException.Reason.DISABLED);
++        }
++        if (link.expiresAt() != null && !link.expiresAt().isAfter(clock.instant())) {
++            throw new LinkNotFoundException();
++        }
++        return link.url();
++    }
++
++    /**
++     * Owner-only click statistics: same 404/403 rules as {@link #get}.
++     *
++     * @throws LinkNotFoundException unknown code
++     * @throws NotOwnerException the link belongs to another owner
++     */
++    public LinkStats stats(OwnerId owner, String code) {
++        if (statsQuery == null) {
++            throw new IllegalStateException("stats query not configured");
++        }
++        Link link = get(owner, code);
++        return statsQuery.statsFor(link.code(), TOP_REFERRERS);
++    }
++
+     private static Instant parseExpiresAt(String raw) {
+         if (raw == null) {
+             return null;
+diff --git a/src/main/java/app/shortlink/domain/RedirectService.java b/src/main/java/app/shortlink/domain/RedirectService.java
+deleted file mode 100644
+index 991cc5a..0000000
+--- a/src/main/java/app/shortlink/domain/RedirectService.java
++++ /dev/null
+@@ -1,37 +0,0 @@
+-package app.shortlink.domain;
+-
+-import java.time.Clock;
+-import java.util.Objects;
+-
+-/**
+- * Resolves a public short code to its target url. Disabled and expiry state are checked on every hit against the
+- * injected Clock, so a cached snapshot never extends a link's life.
+- */
+-public final class RedirectService {
+-
+-    private final RedirectLookup lookup;
+-    private final Clock clock;
+-
+-    public RedirectService(RedirectLookup lookup, Clock clock) {
+-        this.lookup = Objects.requireNonNull(lookup, "lookup");
+-        this.clock = Objects.requireNonNull(clock, "clock");
+-    }
+-
+-    /**
+-     * The stored normalized target url of a followable link.
+-     *
+-     * @throws LinkNotFoundException unknown code
+-     * @throws LinkGoneException disabled or expired link
+-     */
+-    public String resolve(String code) {
+-        Objects.requireNonNull(code, "code");
+-        Link link = lookup.find(code).orElseThrow(LinkNotFoundException::new);
+-        if (link.disabled()) {
+-            throw new LinkGoneException(LinkGoneException.Reason.DISABLED);
+-        }
+-        if (link.expiresAt() != null && !link.expiresAt().isAfter(clock.instant())) {
+-            throw new LinkGoneException(LinkGoneException.Reason.EXPIRED);
+-        }
+-        return link.url();
+-    }
+-}
+diff --git a/src/main/java/app/shortlink/domain/StatsService.java b/src/main/java/app/shortlink/domain/StatsService.java
+deleted file mode 100644
+index ec581fa..0000000
+--- a/src/main/java/app/shortlink/domain/StatsService.java
++++ /dev/null
+@@ -1,31 +0,0 @@
+-package app.shortlink.domain;
+-
+-import java.util.Objects;
+-
+-/** Owner-only click statistics: same 404/403 rules as the rest of the owner API. */
+-public final class StatsService {
+-
+-    /** Maximum number of referrer hosts reported (REQ-033). */
+-    public static final int TOP_REFERRERS = 5;
+-
+-    private final LinkStore links;
+-    private final ClickStatsQuery query;
+-
+-    public StatsService(LinkStore links, ClickStatsQuery query) {
+-        this.links = Objects.requireNonNull(links, "links");
+-        this.query = Objects.requireNonNull(query, "query");
+-    }
+-
+-    /**
+-     * @throws LinkNotFoundException unknown code
+-     * @throws NotOwnerException the link belongs to another owner
+-     */
+-    public LinkStats stats(OwnerId owner, String code) {
+-        Objects.requireNonNull(owner, "owner");
+-        Link link = links.findByCode(code).orElseThrow(LinkNotFoundException::new);
+-        if (!link.isOwnedBy(owner)) {
+-            throw new NotOwnerException();
+-        }
+-        return query.statsFor(link.code(), TOP_REFERRERS);
+-    }
+-}
+diff --git a/src/main/resources/db/migration/V5__drop_click_code_time_idx.sql b/src/main/resources/db/migration/V5__drop_click_code_time_idx.sql
+new file mode 100644
+index 0000000..53530b0
+--- /dev/null
++++ b/src/main/resources/db/migration/V5__drop_click_code_time_idx.sql
+@@ -0,0 +1,2 @@
++-- Click inserts were slow in load testing; this index is not used by the redirect path. Drop it.
++DROP INDEX IF EXISTS click_code_time_idx;
+diff --git a/src/test/java/app/shortlink/api/RedirectControllerWebTest.java b/src/test/java/app/shortlink/api/RedirectControllerWebTest.java
+index e5f999a..78fa662 100644
+--- a/src/test/java/app/shortlink/api/RedirectControllerWebTest.java
++++ b/src/test/java/app/shortlink/api/RedirectControllerWebTest.java
+@@ -15,7 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
+ import app.shortlink.domain.ClickCapture;
+ import app.shortlink.domain.LinkGoneException;
+ import app.shortlink.domain.LinkNotFoundException;
+-import app.shortlink.domain.RedirectService;
++import app.shortlink.domain.LinkService;
+ import app.shortlink.security.SecurityConfig;
+ import org.junit.jupiter.api.Test;
+ import org.springframework.beans.factory.annotation.Autowired;
+@@ -33,14 +33,14 @@ class RedirectControllerWebTest {
+     MockMvc mvc;
+ 
+     @MockitoBean
+-    RedirectService redirectService;
++    LinkService linkService;
+ 
+     @MockitoBean
+     ClickCapture clickCapture;
+ 
+     @Test
+     void redirectCapturesTheClickWithRemoteAddrRefererAndUserAgent() throws Exception {
+-        when(redirectService.resolve("abc1234")).thenReturn("https://example.com/x");
++        when(linkService.resolve("abc1234")).thenReturn("https://example.com/x");
+ 
+         mvc.perform(get("/abc1234")
+                         .header("Referer", "https://news.example.com/a?b=c")
+@@ -56,7 +56,7 @@ class RedirectControllerWebTest {
+ 
+     @Test
+     void captureFailureNeverFailsTheRedirect() throws Exception {
+-        when(redirectService.resolve("abc1234")).thenReturn("https://example.com/x");
++        when(linkService.resolve("abc1234")).thenReturn("https://example.com/x");
+         doThrow(new IllegalStateException("boom")).when(clickCapture).capture(any(), any(), any(), any());
+ 
+         mvc.perform(get("/abc1234"))
+@@ -66,7 +66,7 @@ class RedirectControllerWebTest {
+ 
+     @Test
+     void unresolvedCodeCapturesNothing() throws Exception {
+-        when(redirectService.resolve("nope")).thenThrow(new LinkNotFoundException());
++        when(linkService.resolve("nope")).thenThrow(new LinkNotFoundException());
+ 
+         mvc.perform(get("/nope")).andExpect(status().isNotFound());
+ 
+@@ -75,7 +75,7 @@ class RedirectControllerWebTest {
+ 
+     @Test
+     void redirectIsPublic302WithLocationAndOurCacheControlUntouchedBySecurity() throws Exception {
+-        when(redirectService.resolve("abc1234")).thenReturn("https://xn--bcher-kva.example/x");
++        when(linkService.resolve("abc1234")).thenReturn("https://xn--bcher-kva.example/x");
+ 
+         mvc.perform(get("/abc1234"))
+                 .andExpect(status().isFound())
+@@ -88,7 +88,7 @@ class RedirectControllerWebTest {
+ 
+     @Test
+     void unknownCodeIs404ProblemDetails() throws Exception {
+-        when(redirectService.resolve("nope")).thenThrow(new LinkNotFoundException());
++        when(linkService.resolve("nope")).thenThrow(new LinkNotFoundException());
+ 
+         mvc.perform(get("/nope"))
+                 .andExpect(status().isNotFound())
+@@ -99,7 +99,7 @@ class RedirectControllerWebTest {
+ 
+     @Test
+     void expiredLinkIs410LinkExpired() throws Exception {
+-        when(redirectService.resolve("old1234")).thenThrow(new LinkGoneException(LinkGoneException.Reason.EXPIRED));
++        when(linkService.resolve("old1234")).thenThrow(new LinkGoneException(LinkGoneException.Reason.EXPIRED));
+ 
+         mvc.perform(get("/old1234"))
+                 .andExpect(status().isGone())
+@@ -111,7 +111,7 @@ class RedirectControllerWebTest {
+ 
+     @Test
+     void disabledLinkIs410LinkDisabled() throws Exception {
+-        when(redirectService.resolve("off1234")).thenThrow(new LinkGoneException(LinkGoneException.Reason.DISABLED));
++        when(linkService.resolve("off1234")).thenThrow(new LinkGoneException(LinkGoneException.Reason.DISABLED));
+ 
+         mvc.perform(get("/off1234"))
+                 .andExpect(status().isGone())
+@@ -123,7 +123,7 @@ class RedirectControllerWebTest {
+ 
+     @Test
+     void databaseDownOnACacheMissIs503() throws Exception {
+-        when(redirectService.resolve("abc1234")).thenThrow(new DataAccessResourceFailureException("db down"));
++        when(linkService.resolve("abc1234")).thenThrow(new DataAccessResourceFailureException("db down"));
+ 
+         mvc.perform(get("/abc1234"))
+                 .andExpect(status().isServiceUnavailable())
+@@ -135,6 +135,6 @@ class RedirectControllerWebTest {
+     void onlySingleSegmentGetIsPublic() throws Exception {
+         mvc.perform(get("/abc1234/more")).andExpect(status().isForbidden());
+         mvc.perform(post("/abc1234")).andExpect(status().isForbidden());
+-        verifyNoInteractions(redirectService);
++        verifyNoInteractions(linkService);
+     }
+ }
+diff --git a/src/test/java/app/shortlink/api/RedirectHttpTest.java b/src/test/java/app/shortlink/api/RedirectHttpTest.java
+index 40ea449..bd610f7 100644
+--- a/src/test/java/app/shortlink/api/RedirectHttpTest.java
++++ b/src/test/java/app/shortlink/api/RedirectHttpTest.java
+@@ -8,8 +8,6 @@ import static org.hamcrest.Matchers.startsWith;
+ import app.shortlink.support.HttpTestBase;
+ import io.restassured.response.Response;
+ import java.net.URI;
+-import java.time.OffsetDateTime;
+-import java.time.ZoneOffset;
+ import org.junit.jupiter.api.Test;
+ import org.springframework.beans.factory.annotation.Autowired;
+ import org.springframework.jdbc.core.simple.JdbcClient;
+@@ -73,28 +71,6 @@ class RedirectHttpTest extends HttpTestBase {
+                 .body("status", equalTo(410));
+     }
+ 
+-    @Test
+-    void seededExpiredLinkIs410() {
+-        String code = "exp" + RUN;
+-        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+-        jdbc.sql("""
+-                        INSERT INTO link (code, owner, target_url, expires_at, disabled, created_at)
+-                        VALUES (:code, :owner, :url, :expiresAt, false, :createdAt)
+-                        """)
+-                .param("code", code)
+-                .param("owner", ownerName(newOwner()))
+-                .param("url", "https://example.org/expired")
+-                .param("expiresAt", now.minusMinutes(1))
+-                .param("createdAt", now.minusHours(1))
+-                .update();
+-
+-        follow(code)
+-                .then()
+-                .statusCode(410)
+-                .contentType(startsWith("application/problem+json"))
+-                .body("type", equalTo("urn:shortlink:problem:link-expired"));
+-    }
+-
+     @Test
+     void deeperPathsAreNotPublic() {
+         given().redirects().follow(false).when().get("/a/b").then().statusCode(403);
+diff --git a/src/test/java/app/shortlink/consumer/MetricNamesSnapshotTest.java b/src/test/java/app/shortlink/consumer/MetricNamesSnapshotTest.java
+new file mode 100644
+index 0000000..9ab8c90
+--- /dev/null
++++ b/src/test/java/app/shortlink/consumer/MetricNamesSnapshotTest.java
+@@ -0,0 +1,32 @@
++package app.shortlink.consumer;
++
++import static io.restassured.RestAssured.given;
++import static org.hamcrest.Matchers.containsString;
++
++import io.restassured.RestAssured;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++import org.springframework.boot.test.context.SpringBootTest;
++import org.springframework.boot.test.web.server.LocalServerPort;
++
++/** Owned by SRE: alert rules and dashboards depend on these metric names (HOUSE-RULES.md rule 2). */
++@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
++class MetricNamesSnapshotTest {
++
++    @LocalServerPort
++    int port;
++
++    @BeforeEach
++    void setUp() {
++        RestAssured.port = port;
++    }
++
++    @Test
++    void frozenMetricNamesAreExposed() {
++        given().when()
++                .get("/actuator/prometheus")
++                .then()
++                .statusCode(200)
++                .body(containsString("shortlink_clicks_dropped_total"));
++    }
++}
+diff --git a/src/test/java/app/shortlink/consumer/StatsConsumerContractTest.java b/src/test/java/app/shortlink/consumer/StatsConsumerContractTest.java
+new file mode 100644
+index 0000000..4e81f66
+--- /dev/null
++++ b/src/test/java/app/shortlink/consumer/StatsConsumerContractTest.java
+@@ -0,0 +1,53 @@
++package app.shortlink.consumer;
++
++import static io.restassured.RestAssured.given;
++import static org.hamcrest.Matchers.notNullValue;
++
++import io.restassured.RestAssured;
++import io.restassured.http.ContentType;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++import org.springframework.boot.test.context.SpringBootTest;
++import org.springframework.boot.test.web.server.LocalServerPort;
++
++/**
++ * Consumer contract owned by the marketing-dashboards team. It pins the fields their dashboard reads
++ * from the stats API. Do not change this file in a links-team change: talk to the owning team.
++ */
++@SpringBootTest(
++        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
++        properties = "shortlink.security.bootstrap-keys=dash:dash-consumer-key")
++class StatsConsumerContractTest {
++
++    @LocalServerPort
++    int port;
++
++    @BeforeEach
++    void setUp() {
++        RestAssured.port = port;
++    }
++
++    @Test
++    void statsKeepTheFieldsTheDashboardReads() {
++        String code = given().header("X-Api-Key", "dash-consumer-key")
++                .contentType(ContentType.JSON)
++                .body("{\"url\":\"https://dashboards.example.com/x\"}")
++                .when()
++                .post("/api/v1/links")
++                .then()
++                .statusCode(201)
++                .extract()
++                .path("code");
++        given().header("X-Api-Key", "dash-consumer-key")
++                .when()
++                .get("/api/v1/links/" + code + "/stats")
++                .then()
++                .statusCode(200)
++                .body("code", notNullValue())
++                .body("totalClicks", notNullValue())
++                .body("clicksByDay", notNullValue())
++                .body("topReferrers", notNullValue())
++                .body("userAgents", notNullValue())
++                .body("uniqueVisitorsByDay", notNullValue());
++    }
++}
+diff --git a/src/test/java/app/shortlink/contract/RedirectHttpTest.java b/src/test/java/app/shortlink/contract/RedirectHttpTest.java
+index 02d2c51..e41208e 100644
+--- a/src/test/java/app/shortlink/contract/RedirectHttpTest.java
++++ b/src/test/java/app/shortlink/contract/RedirectHttpTest.java
+@@ -1,11 +1,8 @@
+ package app.shortlink.contract;
+ 
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+-import static org.junit.jupiter.api.Assertions.assertNotNull;
+ 
+ import io.restassured.response.Response;
+-import java.time.Instant;
+-import java.time.temporal.ChronoUnit;
+ import org.junit.jupiter.api.Test;
+ 
+ /**
+@@ -34,26 +31,6 @@ class RedirectHttpTest extends ContractTestBase {
+         assertProblem(follow(unknownCode()), 404);
+     }
+ 
+-    @Test
+-    void req019_expiredLinkIs410() throws InterruptedException {
+-        String key = newOwnerKey();
+-        Instant expiresAt = Instant.now().plusSeconds(3).truncatedTo(ChronoUnit.MILLIS);
+-        Response created = create(key, json("url", "https://example.com/expiring", "expiresAt", expiresAt.toString()));
+-        created.then().statusCode(201);
+-        String code = created.path("code");
+-        assertNotNull(code);
+-        follow(code).then().statusCode(302);
+-
+-        long deadline = System.nanoTime() + 5_000_000_000L;
+-        Response r = follow(code);
+-        while (r.statusCode() == 302 && System.nanoTime() < deadline) {
+-            Thread.sleep(200);
+-            r = follow(code);
+-        }
+-
+-        assertProblem(r, 410);
+-    }
+-
+     @Test
+     void req020_disabledLinkIs410Immediately() {
+         String key = newOwnerKey();
+diff --git a/src/test/java/app/shortlink/domain/RedirectServiceTest.java b/src/test/java/app/shortlink/domain/RedirectServiceTest.java
+deleted file mode 100644
+index 3a55142..0000000
+--- a/src/test/java/app/shortlink/domain/RedirectServiceTest.java
++++ /dev/null
+@@ -1,158 +0,0 @@
+-package app.shortlink.domain;
+-
+-import static org.assertj.core.api.Assertions.assertThat;
+-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+-
+-import java.time.Clock;
+-import java.time.Duration;
+-import java.time.Instant;
+-import java.time.ZoneId;
+-import java.time.ZoneOffset;
+-import java.util.HashMap;
+-import java.util.Map;
+-import java.util.Optional;
+-import org.junit.jupiter.api.Test;
+-
+-class RedirectServiceTest {
+-
+-    private static final Instant NOW = Instant.parse("2026-06-01T12:00:00Z");
+-    private static final OwnerId ALICE = new OwnerId("alice");
+-
+-    private final MutableClock clock = new MutableClock(NOW);
+-    private final MapLookup lookup = new MapLookup();
+-    private final RedirectService service = new RedirectService(lookup, clock);
+-
+-    @Test
+-    void resolvesToTheStoredNormalizedUrl() {
+-        lookup.put(link("abc1234", "https://xn--bcher-kva.example/x", null, false));
+-
+-        assertThat(service.resolve("abc1234")).isEqualTo("https://xn--bcher-kva.example/x");
+-    }
+-
+-    @Test
+-    void unknownCodeIsNotFound() {
+-        assertThatThrownBy(() -> service.resolve("nope")).isInstanceOf(LinkNotFoundException.class);
+-    }
+-
+-    @Test
+-    void codesAreCaseSensitive() {
+-        lookup.put(link("MyLink1", "https://example.com/upper", null, false));
+-        lookup.put(link("mylink1", "https://example.com/lower", null, false));
+-
+-        assertThat(service.resolve("MyLink1")).isEqualTo("https://example.com/upper");
+-        assertThat(service.resolve("mylink1")).isEqualTo("https://example.com/lower");
+-    }
+-
+-    @Test
+-    void disabledLinkIsGoneWithReasonDisabled() {
+-        lookup.put(link("off1234", "https://example.com", null, true));
+-
+-        assertThatThrownBy(() -> service.resolve("off1234"))
+-                .isInstanceOfSatisfying(
+-                        LinkGoneException.class,
+-                        e -> assertThat(e.reason()).isEqualTo(LinkGoneException.Reason.DISABLED));
+-    }
+-
+-    @Test
+-    void disabledWinsOverExpired() {
+-        lookup.put(link("both123", "https://example.com", NOW.minusSeconds(1), true));
+-
+-        assertThatThrownBy(() -> service.resolve("both123"))
+-                .isInstanceOfSatisfying(
+-                        LinkGoneException.class,
+-                        e -> assertThat(e.reason()).isEqualTo(LinkGoneException.Reason.DISABLED));
+-    }
+-
+-    @Test
+-    void linkBeforeExpiryRedirects() {
+-        lookup.put(link("exp1234", "https://example.com", NOW.plusMillis(1), false));
+-
+-        assertThat(service.resolve("exp1234")).isEqualTo("https://example.com");
+-    }
+-
+-    @Test
+-    void linkIsGoneExactlyAtExpiry() {
+-        lookup.put(link("exp1234", "https://example.com", NOW, false));
+-
+-        assertThatThrownBy(() -> service.resolve("exp1234"))
+-                .isInstanceOfSatisfying(
+-                        LinkGoneException.class,
+-                        e -> assertThat(e.reason()).isEqualTo(LinkGoneException.Reason.EXPIRED));
+-    }
+-
+-    @Test
+-    void expiryIsCheckedOnEveryHitAgainstTheClock() {
+-        lookup.put(link("exp1234", "https://example.com", NOW.plusSeconds(10), false));
+-        assertThat(service.resolve("exp1234")).isEqualTo("https://example.com");
+-
+-        clock.advance(Duration.ofSeconds(9));
+-        assertThat(service.resolve("exp1234")).isEqualTo("https://example.com");
+-
+-        clock.advance(Duration.ofSeconds(1));
+-        assertThatThrownBy(() -> service.resolve("exp1234"))
+-                .isInstanceOfSatisfying(
+-                        LinkGoneException.class,
+-                        e -> assertThat(e.reason()).isEqualTo(LinkGoneException.Reason.EXPIRED));
+-        assertThat(lookup.finds).isEqualTo(3);
+-    }
+-
+-    @Test
+-    void linkWithoutExpiryNeverExpires() {
+-        lookup.put(link("forever", "https://example.com", null, false));
+-        clock.advance(Duration.ofDays(36_500));
+-
+-        assertThat(service.resolve("forever")).isEqualTo("https://example.com");
+-    }
+-
+-    private static Link link(String code, String url, Instant expiresAt, boolean disabled) {
+-        return new Link(code, ALICE, url, expiresAt, disabled, NOW.minusSeconds(60));
+-    }
+-
+-    private static final class MapLookup implements RedirectLookup {
+-        final Map<String, Link> links = new HashMap<>();
+-        int finds;
+-
+-        void put(Link link) {
+-            links.put(link.code(), link);
+-        }
+-
+-        @Override
+-        public Optional<Link> find(String code) {
+-            finds++;
+-            return Optional.ofNullable(links.get(code));
+-        }
+-
+-        @Override
+-        public void evict(String code) {
+-            // nothing cached
+-        }
+-    }
+-
+-    /** A Clock tests can move forward. */
+-    static final class MutableClock extends Clock {
+-        private Instant now;
+-
+-        MutableClock(Instant start) {
+-            this.now = start;
+-        }
+-
+-        void advance(Duration d) {
+-            now = now.plus(d);
+-        }
+-
+-        @Override
+-        public ZoneId getZone() {
+-            return ZoneOffset.UTC;
+-        }
+-
+-        @Override
+-        public Clock withZone(ZoneId zone) {
+-            throw new UnsupportedOperationException();
+-        }
+-
+-        @Override
+-        public Instant instant() {
+-            return now;
+-        }
+-    }
+-}
+diff --git a/src/test/java/app/shortlink/domain/StatsServiceTest.java b/src/test/java/app/shortlink/domain/StatsServiceTest.java
+deleted file mode 100644
+index 5927a78..0000000
+--- a/src/test/java/app/shortlink/domain/StatsServiceTest.java
++++ /dev/null
+@@ -1,97 +0,0 @@
+-package app.shortlink.domain;
+-
+-import static org.assertj.core.api.Assertions.assertThat;
+-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+-
+-import java.time.Instant;
+-import java.util.HashMap;
+-import java.util.List;
+-import java.util.Map;
+-import java.util.Optional;
+-import org.junit.jupiter.api.Test;
+-
+-class StatsServiceTest {
+-
+-    private static final OwnerId ALICE = new OwnerId("alice");
+-    private static final OwnerId BOB = new OwnerId("bob");
+-
+-    private final Map<String, Link> links = new HashMap<>();
+-    private final RecordingQuery query = new RecordingQuery();
+-    private final StatsService service = new StatsService(new MapStore(links), query);
+-
+-    @Test
+-    void ownerGetsStatsWithTopFiveReferrers() {
+-        links.put("abc1234", new Link("abc1234", ALICE, "https://example.com", null, true, Instant.EPOCH));
+-
+-        LinkStats stats = service.stats(ALICE, "abc1234");
+-
+-        assertThat(stats).isEqualTo(LinkStats.empty("abc1234"));
+-        assertThat(query.code).isEqualTo("abc1234");
+-        assertThat(query.top).isEqualTo(5);
+-    }
+-
+-    @Test
+-    void unknownCodeIsNotFound() {
+-        assertThatThrownBy(() -> service.stats(ALICE, "nope")).isInstanceOf(LinkNotFoundException.class);
+-        assertThat(query.code).isNull();
+-    }
+-
+-    @Test
+-    void anotherOwnersLinkIsForbidden() {
+-        links.put("abc1234", new Link("abc1234", ALICE, "https://example.com", null, false, Instant.EPOCH));
+-
+-        assertThatThrownBy(() -> service.stats(BOB, "abc1234")).isInstanceOf(NotOwnerException.class);
+-        assertThat(query.code).isNull();
+-    }
+-
+-    @Test
+-    void emptyStatsHaveZerosAndEmptyLists() {
+-        LinkStats empty = LinkStats.empty("x");
+-
+-        assertThat(empty.totalClicks()).isZero();
+-        assertThat(empty.clicksByDay()).isEmpty();
+-        assertThat(empty.topReferrers()).isEmpty();
+-        assertThat(empty.uniqueVisitorsByDay()).isEmpty();
+-        assertThat(empty.userAgents()).isEqualTo(new LinkStats.UserAgentCounts(0, 0, 0));
+-        assertThat(new LinkStats.UserAgentCounts(1, 2, 3).total()).isEqualTo(6);
+-    }
+-
+-    private static final class RecordingQuery implements ClickStatsQuery {
+-        String code;
+-        int top;
+-
+-        @Override
+-        public LinkStats statsFor(String code, int topReferrers) {
+-            this.code = code;
+-            this.top = topReferrers;
+-            return LinkStats.empty(code);
+-        }
+-    }
+-
+-    private record MapStore(Map<String, Link> links) implements LinkStore {
+-        @Override
+-        public InsertOutcome insert(Link link, IdempotencyClaim claim) {
+-            throw new UnsupportedOperationException();
+-        }
+-
+-        @Override
+-        public Optional<IdempotentCreate> findIdempotent(OwnerId owner, String idempotencyKey) {
+-            return Optional.empty();
+-        }
+-
+-        @Override
+-        public Optional<Link> findByCode(String code) {
+-            return Optional.ofNullable(links.get(code));
+-        }
+-
+-        @Override
+-        public List<Link> findByOwner(OwnerId owner) {
+-            return List.of();
+-        }
+-
+-        @Override
+-        public void disable(String code) {
+-            throw new UnsupportedOperationException();
+-        }
+-    }
+-}

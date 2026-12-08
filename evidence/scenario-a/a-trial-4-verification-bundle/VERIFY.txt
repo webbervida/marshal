@@ -1,0 +1,15 @@
+Offline verification of the anchors of run a-trial-4.
+
+Git tags (SSH-signed; the message is the anchored statement). Run from this folder; on a
+read-only checkout, copy the folder somewhere writable first:
+  git init -q --bare check.git
+  git -C check.git fetch -q ../anchors.bundle 'refs/tags/*:refs/tags/*'
+  git -C check.git tag -l
+then, for each tag it lists:
+  git -C check.git -c gpg.ssh.allowedSignersFile=../git_allowed_signers tag -v marshal/a-trial-4/1348
+
+RFC 3161 timestamps (for each <seq>):
+  cd tsa
+  openssl ts -verify -in <seq>.tsr -queryfile <seq>.tsq -CAfile tsa-ca.pem
+  openssl ts -verify -in <seq>.tsr -data <seq>.statement.json -CAfile tsa-ca.pem
+  openssl ts -reply -in <seq>.tsr -text    # shows the TSA's genTime
